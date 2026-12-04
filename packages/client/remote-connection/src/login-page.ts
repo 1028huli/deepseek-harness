@@ -7,6 +7,8 @@ export interface AuthenticationPageOptions {
   readonly tokenLoginEnabled: boolean
   /** Whether the Remote provider accepts device-pairing requests. */
   readonly pairingEnabled?: boolean
+  /** Whether a local owner password verifier is configured. */
+  readonly passwordEnabled?: boolean
 }
 
 const pageStyle = `
@@ -15,6 +17,9 @@ body{margin:0;min-height:100dvh}
 .page{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:100dvh;padding:max(24px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .card{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;min-width:0;width:100%;max-width:360px}
 .methods{display:grid;gap:24px}
+.other-methods summary{cursor:pointer;font-size:14px}
+.other-methods[open]>:not(summary){display:block;margin-top:24px}
+.other-methods[open]>form{display:flex}
 .card:not(:has(.methods)),.methods>*{box-sizing:border-box;min-width:0;padding:24px;border:.5px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:var(--dsw-radius-lg,12px);background:light-dark(#fff,#232324)}
 h1{margin:0;font-size:20px;line-height:1.3;font-weight:500}
 p{margin:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
@@ -70,6 +75,45 @@ export function enterAuthenticationPage(
   const description = document.getElementById('description') as HTMLElement
   description.textContent = form === null && document.querySelector('dsh-device-pairing') === null
     ? t.authenticationUnavailable : t.authenticationDescription
+  const account = document.getElementById('password-form') as HTMLFormElement | null
+  if (account) {
+    title.textContent = document.title = t.passwordTitle
+    description.hidden = true
+    const username = account.elements.namedItem('username') as HTMLInputElement
+    const password = account.elements.namedItem('password') as HTMLInputElement
+    const submit = account.querySelector('button') as HTMLButtonElement
+    const error = account.querySelector('[role=alert]') as HTMLElement
+    const usernameLabel = account.querySelector('[for=username]') as HTMLLabelElement
+    const passwordLabel = account.querySelector('[for=password]') as HTMLLabelElement
+    usernameLabel.textContent = t.username
+    passwordLabel.textContent = t.password
+    submit.textContent = t.signIn
+    const other = document.querySelector('.other-methods summary')
+    if (other) other.textContent = t.otherMethods
+    account.addEventListener('input', () => { error.textContent = '' })
+    account.addEventListener('submit', (event) => {
+      event.preventDefault()
+      if (submit.disabled) return
+      submit.disabled = true
+      submit.textContent = t.tokenPending
+      error.textContent = ''
+      void fetch(account.action, {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: username.value.trim(), password: password.value }),
+      }).then((response) => {
+        if (response.status === 204) location.replace('./')
+        else if (response.status === 401) { error.textContent = t.wrongPassword; password.select() }
+        else error.textContent = response.status === 429 ? t.tryLater : t.tokenFailed
+      }).catch(() => {
+        error.textContent = t.tokenFailed
+      }).finally(() => {
+        submit.disabled = false
+        submit.textContent = t.signIn
+      })
+    })
+    submit.disabled = false
+  }
   const clean = new URL(location.href)
   clean.searchParams.delete('token')
   history.replaceState(null, '', clean)
@@ -151,7 +195,13 @@ export function renderAuthenticationPage(options: AuthenticationPageOptions): st
   const tokenForm = options.tokenLoginEnabled ? `<form id="token-form" action="./" method="get" aria-labelledby="token-title"><h2 id="token-title"><label id="token-label" for="token">${t.tokenLabel}</label></h2><p id="token-hint" class="hint">${t.tokenHint}</p><input id="token" type="password" name="token" placeholder="${placeholder}" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="token-hint token-error"><p id="token-error" class="error" role="alert"></p><button id="token-submit" type="submit">${t.tokenSubmit}</button></form>` : ''
   const pairing = options.pairingEnabled
     ? `<dsh-device-pairing><noscript><p>${t.pairingScriptRequired}</p></noscript></dsh-device-pairing>` : ''
-  const methods = tokenForm || pairing ? `<div class="methods">${tokenForm}${pairing}</div>` : ''
+  const passwordForm = options.passwordEnabled ? `<form id="password-form" action="./login/password" method="post" aria-labelledby="title">
+<label for="username">${t.username}</label><input id="username" name="username" required maxlength="128" autocomplete="username" autocapitalize="none" spellcheck="false">
+<label for="password">${t.password}</label><input id="password" type="password" name="password" required maxlength="256" autocomplete="current-password" aria-describedby="password-error">
+<p id="password-error" class="error" role="alert"></p><button type="submit" disabled>${t.signIn}</button><noscript><p>${t.passwordScriptRequired}</p></noscript></form>` : ''
+  const alternatives = tokenForm + pairing
+  const extra = passwordForm && alternatives ? `<details class="other-methods"><summary>${t.otherMethods}</summary>${alternatives}</details>` : alternatives
+  const methods = passwordForm || extra ? `<div class="methods">${passwordForm}${extra}</div>` : ''
   const content = `<h1 id="title">${t.authenticationTitle}</h1><p id="description" class="description">${options.tokenLoginEnabled || options.pairingEnabled ? t.authenticationDescription : t.authenticationUnavailable}</p><div id="qr-notice" class="notice" hidden><p id="status" role="status"></p><a id="open" href="./" hidden>${t.open}</a></div>${methods}`
   return documentHtml(t.authenticationTitle, content, `(${enterAuthenticationPage.toString()})(${scriptJson(loginLocales)},(${enterBrowser.toString()}))`, options.pairingEnabled)
 }

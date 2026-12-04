@@ -36,6 +36,8 @@ Web bundle 挂载此插件。Host 端依赖 `connection`、`connection.authentic
 <a id="authentication-and-failures"></a>
 ## 认证与失败处理
 
+在 `remote-connection` 配置中设置 `passwordFile`，即可在登录页启用一个 Host 所有者账号。该值是私有 JSON 文件的绝对路径，文件包含 `version: 1`、`username`、以十六进制表示的 16 字节随机盐 `salt`，以及通过 scrypt（N 32768，r 8，p 3）派生的 32 字节十六进制 `hash`。更换校验文件后重启 Host。通过回环地址或 HTTPS 同源提交并验证成功后，浏览器会收到常规 Remote 会话 Cookie。Host 每次只校验一组凭据，两次校验至少间隔文件中 `attemptIntervalMs` 指定的毫秒数（默认 1000）。已登录会话按原定时间到期。使用浏览器直接打开密码验证地址会返回应用首页。登录页脚本加载后，密码表单才允许提交。
+
 二维码使用公布的应用根地址，在查询参数中携带 `login=qr`，在 URL fragment 中携带独立生成的 256 位凭据，始终不使用进程启动 token。根地址的登录页面移除 fragment，并向带 `login=qr` 的同源根地址 POST 兑换凭据。GET 和 HEAD 不会兑换凭据。Remote 在读取兑换请求前应用 WebServer 的匿名来源检查，核对公布地址的 authority，消费一次性凭据，再签发自己的 owner 浏览器 cookie。兑换成功后，浏览器自动打开不含登录参数的应用地址。已兑换、过期、取消、被替换和重启前生成的邀请均不能再次兑换。
 
 只有已认证的 owner 可以创建、查询或取消邀请。Host 保留凭据摘要，不保留可重复使用的明文。公开页面不包含已认证应用的初始化注入，也不会向第三方发送凭据。二维码兑换失败时保留普通登录页及已配置的 Token 表单，并用本地化 banner 说明失败原因。兑换中断时 cookie 可能已经签发；banner 提供干净的应用链接以检查未知结果，不会自动重试一次性凭据。

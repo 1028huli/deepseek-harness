@@ -617,11 +617,13 @@ export interface Config {
 ## `@deepseek-ai/dsh-client-remote-connection`
 
 - `inject`: `connection` · `connection.authentication` · `credentials` · `webServer` · `webApp`
-- `source`: [`packages/client/remote-connection/src/index.ts:33`](../packages/client/remote-connection/src/index.ts)
+- `source`: [`packages/client/remote-connection/src/index.ts:34`](../packages/client/remote-connection/src/index.ts)
 
 ```ts config-catalog
 /** Deployment timing and limits for remote browser login. */
 export interface Config {
+  /** Absolute path to the local owner password verifier. Omit to disable password login. */
+  passwordFile?: string
   /** Absolute lifetime in days for Remote browser credentials; default 30. */
   cookieMaxAgeDays: number
   /** Invitation lifetime in milliseconds; expiry never renews an existing browser session. */

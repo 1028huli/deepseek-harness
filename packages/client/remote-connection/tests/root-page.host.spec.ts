@@ -6,6 +6,7 @@ import * as Token from '@deepseek-ai/dsh-host-authentication-token'
 import WebServer, { type WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import type { CredentialKey, CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { PeerScope, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
+import { randomBytes, scryptSync } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -39,7 +40,7 @@ function cookie(reply: Reply): string {
   return value
 }
 
-async function mounted(withToken = false, releaseHeldRead?: () => void) {
+async function mounted(withToken = false, releaseHeldRead?: () => void, password?: string) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-remote-root-'))
   const ctx = new Context()
   onTestFinished(async () => {
@@ -52,10 +53,11 @@ async function mounted(withToken = false, releaseHeldRead?: () => void) {
   await ctx.plugin(MemoryCredentials)
   await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
   const origin = ctx.webServer.getOrigin()
-  const authority = `remote.example:${String(ctx.webServer.port)}`
+  const hostname = password ? '127.0.0.1' : 'remote.example'
+  const authority = `${hostname}:${String(ctx.webServer.port)}`
   const publicUrl = `http://${authority}/`
   ctx.provide('webApp', { getAdvertisedUrl: () => publicUrl })
-  await ctx.plugin(Connection, { trustedHosts: ['remote.example'] })
+  await ctx.plugin(Connection, { trustedHosts: [hostname] })
   const renderedPeers: PeerScope[] = []
   ctx.on('webserver/index-inject', (rows, peer) => {
     renderedPeers.push(peer)
@@ -64,7 +66,13 @@ async function mounted(withToken = false, releaseHeldRead?: () => void) {
   await ctx.plugin(FrontendStatic, { distIndex: index })
   const token = withToken ? ctx.plugin(Token, { cookieMaxAgeDays: 30 }) : undefined
   await token?.await()
-  const config = RemoteConnection.Config({ ticketLifetimeMs: 120_000, pollIntervalMs: 1000 })
+  const passwordFile = join(root, 'account.json')
+  if (password) {
+    const salt = randomBytes(16)
+    const hash = scryptSync(password, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 })
+    await writeFile(passwordFile, JSON.stringify({ version: 1, username: 'owner', salt: salt.toString('hex'), hash: hash.toString('hex') }))
+  }
+  const config = RemoteConnection.Config({ ticketLifetimeMs: 120_000, pollIntervalMs: 1000, ...(password ? { passwordFile } : {}) })
   const remote = ctx.plugin(RemoteConnection, config)
   await remote.await()
   const service = owner(ctx)
@@ -439,4 +447,31 @@ it('reports provider faults as unavailable without rendering a login page or pri
     expect(page.body).not.toContain('PRIVATE_BOOT_DATA')
   }
   expect(renderedPeers).toHaveLength(0)
+})
+
+it('signs the owner in with a configured password and retains the session on reload', async () => {
+  const password = randomBytes(24).toString('hex')
+  const { send, publicUrl } = await mounted(true, undefined, password)
+  const form = await send('/')
+  expect(form.body).toContain('autocomplete="current-password"')
+  const path = '/login/password'
+  const headers = { 'content-type': 'application/json', origin: new URL(publicUrl).origin }
+  const body = JSON.stringify({ username: 'owner', password })
+  for (const method of ['GET', 'HEAD']) {
+    const navigation = await send(path, method)
+    expect(navigation.status).toBe(303)
+    expect(navigation.headers.location).toBe('../')
+    expect(navigation.headers['set-cookie']).toBeUndefined()
+  }
+  expect((await send(path, 'PUT')).status).toBe(405)
+  expect((await send(path, 'POST', { ...headers, origin: 'https://example.org' }, body)).status).toBe(403)
+  const denied = await send(path, 'POST', headers, JSON.stringify({ username: 'owner', password: 'incorrect' }))
+  expect(denied.status).toBe(401)
+  expect(denied.headers['set-cookie']).toBeUndefined()
+  expect((await send(path, 'POST', headers, body)).status).toBe(429)
+  await vi.waitFor(async () => {
+    const result = await send(path, 'POST', headers, body)
+    expect(result.status).toBe(204)
+    expect((await send('/', 'GET', { cookie: cookie(result) })).body).toContain('PRIVATE_APPLICATION')
+  }, { interval: 200, timeout: 4000 })
 })

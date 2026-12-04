@@ -253,11 +253,38 @@ it.each(['', '#short', `#${'a'.repeat(42)}!`])('removes an invalid fragment with
   expect(fixture.replace).not.toHaveBeenCalled()
 })
 
-it('exchanges the scanned credential and opens the app from the source-launched login page', async ({ task }) => {
+function sourceLoginMarkup(timeout: number, passwordEnabled = false): string {
   const entry = pathToFileURL(resolve(import.meta.dirname, '../src/login-page.ts')).href
-  const markup = execFileSync(process.execPath, ['--import', 'tsx/esm', '--input-type=module', '--eval',
-    `import { renderAuthenticationPage } from ${JSON.stringify(entry)}; process.stdout.write(renderAuthenticationPage({ tokenLoginEnabled: true, pairingEnabled: true }))`,
-  ], { encoding: 'utf8', timeout: task.timeout })
+  return execFileSync(process.execPath, ['--import', 'tsx/esm', '--input-type=module', '--eval',
+    `import { renderAuthenticationPage } from ${JSON.stringify(entry)}; process.stdout.write(renderAuthenticationPage({ tokenLoginEnabled: true, pairingEnabled: true, passwordEnabled: ${String(passwordEnabled)} }))`,
+  ], { encoding: 'utf8', timeout })
+}
+
+it('submits the password from the source-launched page and stays on the form after a rejection', async ({ task }) => {
+  const fixture = page('/mount/', 'zh-CN', sourceLoginMarkup(task.timeout, true))
+  const form = document.getElementById('password-form') as HTMLFormElement
+  const submit = form.querySelector('button') as HTMLButtonElement
+  expect(submit.disabled).toBe(true)
+  window.eval((document.querySelector('script:not([src])') as HTMLScriptElement).text)
+  expect(submit.disabled).toBe(false)
+  const username = form.elements.namedItem('username') as HTMLInputElement
+  const password = form.elements.namedItem('password') as HTMLInputElement
+  username.value = 'owner'
+  password.value = 'sample'
+  fixture.exchange.mockResolvedValueOnce(new Response(null, { status: 401 }))
+  expect(form.dispatchEvent(new Event('submit', { cancelable: true }))).toBe(false)
+  await expect.poll(() => form.querySelector('[role=alert]')?.textContent).toBe(loginLocales.zh.wrongPassword)
+  expect(fixture.replace).not.toHaveBeenCalled()
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  expect(fixture.exchange).toHaveBeenLastCalledWith(form.action, expect.objectContaining({
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'owner', password: 'sample' }),
+  }))
+  await expect.poll(() => fixture.replace.mock.calls).toEqual([['./']])
+})
+
+it('exchanges the scanned credential and opens the app from the source-launched login page', async ({ task }) => {
+  const markup = sourceLoginMarkup(task.timeout)
   const fixture = page(`/mount/?login=qr&token=unrelated&other=value#${TOKEN}`, 'ZH-cn', markup)
   const pending = Promise.withResolvers<Response>()
   fixture.exchange.mockImplementation((input, init) => {
@@ -446,4 +473,30 @@ it.each([
   expect(document.getElementById('title')?.parentElement).toBe(methods.parentElement)
   expect(document.getElementById('description')?.parentElement).toBe(methods.parentElement)
   expect(document.getElementById('qr-notice')?.parentElement).toBe(methods.parentElement)
+})
+
+it('shows the password manager fields first and keeps alternate methods collapsed', () => {
+  page('/', 'zh-CN', renderAuthenticationPage({ passwordEnabled: true, tokenLoginEnabled: true, pairingEnabled: true }))
+  enterAuthenticationPage(loginLocales)
+  expect({
+    title: document.title,
+    labels: [...document.querySelectorAll('#password-form label')].map(label => label.textContent),
+    fields: [...document.querySelectorAll('#password-form input')].map(field => field.getAttribute('autocomplete')),
+    submit: document.querySelector('#password-form button')?.textContent,
+    otherMethodsOpen: document.querySelector('details')?.open,
+  }).toMatchInlineSnapshot(`
+    {
+      "fields": [
+        "username",
+        "current-password",
+      ],
+      "labels": [
+        "账号",
+        "密码",
+      ],
+      "otherMethodsOpen": false,
+      "submit": "登录",
+      "title": "登录 DeepSeek Harness",
+    }
+  `)
 })

@@ -10,6 +10,7 @@ import type { PeerScope } from '@deepseek-ai/dsh-client-connection'
 import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { allowsPasswordLogin, loadPasswordLogin } from './password-login.ts'
 import { LoginTickets } from './login-tickets.ts'
 import { handleLogin, isQrLogin } from './host-route.ts'
 import { RemoteBrowserAuth } from './remote-auth.ts'
@@ -31,6 +32,8 @@ declare module '@deepseek-ai/cordis' {
 
 /** Deployment timing and limits for remote browser login. */
 export interface Config {
+  /** Absolute path to the local owner password verifier. Omit to disable password login. */
+  passwordFile?: string
   /** Absolute lifetime in days for Remote browser credentials; default 30. */
   cookieMaxAgeDays: number
   /** Invitation lifetime in milliseconds; expiry never renews an existing browser session. */
@@ -60,6 +63,7 @@ export interface Config {
 export default class RemoteConnection extends TypertRemoteService {
   static inject = ['connection', 'connection.authentication', 'credentials', 'webServer', 'webApp']
   static Config: z<Partial<Omit<Config, 'pairing'>> & { pairing?: Partial<Config['pairing']> }, Config> = z.object({
+    passwordFile: z.string().min(1),
     cookieMaxAgeDays: z.natural().min(1).default(30),
     ticketLifetimeMs: z.natural().min(1).max(2_147_483_647).default(120_000),
     pollIntervalMs: z.natural().min(100).max(2_147_483_647).default(1000),
@@ -103,6 +107,7 @@ export default class RemoteConnection extends TypertRemoteService {
   async [Service.init](): Promise<void> {
     const ctx = this.owner
     const auth = await RemoteBrowserAuth.create(ctx.credentials, this.config.cookieMaxAgeDays)
+    const password = this.config.passwordFile ? await loadPasswordLogin(this.config.passwordFile) : undefined
     if (this.stopped) return
     const peer = ctx.connection.createPeer({ principal: { kind: 'owner' } })
     ctx.effect(function* (this: RemoteConnection) {
@@ -144,6 +149,17 @@ export default class RemoteConnection extends TypertRemoteService {
           response.off('close', onClose)
         }
       })
+      if (password) {
+        yield ctx.webServer.register({
+          kind: 'exact', path: '/login/password', auth: 'anonymous',
+          handler: async (request, response) => {
+            const task = password(request, response, new URL(ctx.webApp.getAdvertisedUrl()), this.lifetime.signal,
+              () => auth.createSessionCookie(request, ctx.webServer.protocol === 'https:'))
+            this.pending.add(task)
+            try { await task } finally { this.pending.delete(task) }
+          },
+        })
+      }
       registerAnonymousPairing(ctx, this.config.pairing)
       yield registerPairingRoutes(ctx, this.pairing, this.lifetime, request => auth.createSessionCookie(request, ctx.webServer.protocol === 'https:'))
       yield ctx.webServer.register({
@@ -185,6 +201,7 @@ export default class RemoteConnection extends TypertRemoteService {
       const html = renderAuthenticationPage({
         tokenLoginEnabled: this.tokenLoginUrl(this.owner.webApp.getAdvertisedUrl()) !== undefined,
         pairingEnabled: true,
+        passwordEnabled: Boolean(this.config.passwordFile) && allowsPasswordLogin(new URL(this.owner.webApp.getAdvertisedUrl())),
       })
       return new Response(request.method === 'HEAD' ? null : html, { status: qrLogin ? 200 : 401, headers })
     }

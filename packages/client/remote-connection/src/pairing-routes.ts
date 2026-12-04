@@ -9,10 +9,10 @@ import { z } from 'zod'
 import type { PairingRequestId } from './pairing-types.ts'
 import type { PairingRequests } from './pairing-requests.ts'
 
-const MAX_BODY_BYTES = 1024
+import { readBody } from './login-body.ts'
+
 const ticketInput = z.object({ id: z.uuid(), secret: z.string().regex(/^[A-Za-z0-9_-]{43}$/u) }).strict()
 type Operation = 'request' | 'status' | 'cancel'
-type BodyResult = { readonly status: 'body'; readonly text: string } | { readonly status: 'invalid' | 'too-large' | 'unavailable' }
 
 /**
  * Register public POST routes and join in-flight bodies during plugin disposal.
@@ -129,36 +129,4 @@ async function handleRequest(
 function send(response: ServerResponse, status: number, body: object, headers: Record<string, string> = {}): void {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers })
   response.end(JSON.stringify(body))
-}
-
-function readBody(request: IncomingMessage, signal: AbortSignal): Promise<BodyResult> {
-  return new Promise((resolve) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    const finish = (result: BodyResult): void => {
-      request.off('data', onData)
-      request.off('end', onEnd)
-      signal.removeEventListener('abort', onAbort)
-      if (result.status === 'too-large') request.pause()
-      else request.resume()
-      resolve(result)
-    }
-    const onData = (chunk: Buffer): void => {
-      size += chunk.byteLength
-      if (size > MAX_BODY_BYTES) finish({ status: 'too-large' })
-      else chunks.push(chunk)
-    }
-    const onEnd = (): void => { finish({ status: 'body', text: Buffer.concat(chunks, size).toString('utf8') }) }
-    const onError = (): void => { finish({ status: 'invalid' }) }
-    const onAbort = (): void => { finish({ status: 'unavailable' }) }
-    const onClose = (): void => { request.off('error', onError) }
-    request.on('data', onData)
-    request.once('end', onEnd)
-    // A disconnected request may emit its error after the response has closed and settled the body.
-    request.once('error', onError)
-    request.once('close', onClose)
-    signal.addEventListener('abort', onAbort, { once: true })
-    const declaredLength = request.headers['content-length']
-    if (declaredLength !== undefined && Number(declaredLength) > MAX_BODY_BYTES) finish({ status: 'too-large' })
-  })
 }
