@@ -1,0 +1,40 @@
+{
+  "name": "dsh-mail-center",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "本地 MySQL 邮件中心",
+  "exports": {
+    ".": "./host.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host.mjs",
+    "service.mjs",
+    "worker.mjs",
+    "build.mjs",
+    "mount.js",
+    "client.js",
+    "cordis.patch.yml",
+    "dist",
+    "runtime",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

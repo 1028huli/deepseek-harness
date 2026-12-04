@@ -1,0 +1,3 @@
+- insert:
+    - id: acquisition-local
+      name: dsh-acquisition

@@ -1,0 +1,51 @@
+{
+  "name": "dsh-acquisition",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "搜客、自动流和客户跟进",
+  "exports": {
+    ".": "./host.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host.mjs",
+    "service.mjs",
+    "worker.mjs",
+    "build.mjs",
+    "mount.js",
+    "client.js",
+    "cordis.patch.yml",
+    "dist",
+    "runtime",
+    "README.md",
+    "schema.sql",
+    "pipeline.mjs",
+    "panel.html",
+    "panel.css",
+    "panel.js",
+    "records.js",
+    "pipeline.test.mjs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "dependencies": {
+    "mysql2": "3.22.5"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test pipeline.test.mjs"
+  }
+}
