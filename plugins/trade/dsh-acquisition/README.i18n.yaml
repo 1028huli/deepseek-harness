@@ -3,14 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write plugins/trade/dsh-acquisition/README.md
 /customer-acquisition:
-  en: fc4cf17e93d7387b
-  zh: 581c7cc7189485fa
+  en: 5dd02057ced5284d
+  zh: 6bc721fc7842ad9d
 /customer-acquisition/local-operation:
-  en: e5760d783adee6f1
-  zh: b7981d402e52e639
+  en: 7b5c590b6700caf4
+  zh: e091c4d8411d1330
 /customer-acquisition/customer-follow-up:
-  en: 36620459e44ceded
-  zh: 84d8a32a1826cefe
+  en: 4f259a9f66e7da97
+  zh: a4ffee2daaf369ec
+/customer-acquisition/first-contact-emails:
+  en: b4e3c5c23fd236b2
+  zh: 0a1152ad98c90a36
+/customer-acquisition/sending-policy:
+  en: 750f6510ed12c315
+  zh: ba808339d55f0fe4
 /customer-acquisition/build:
   en: 0ceb45ac60dc5869
   zh: d9ea5d62baed374c

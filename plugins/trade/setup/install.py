@@ -131,7 +131,7 @@ def install(ports, skip_build):
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     initialize_database(state)
     configure(state)
-    for name in PLUGINS:
+    for name in (*PLUGINS, "dsh-companies"):
         subprocess.run(['pnpm', 'dsh', 'plugin', '--profile', 'web', 'add', str(ROOT / name)],
                        cwd=ROOT.parents[1], check=True)
     print('插件已安装。回到仓库根目录运行 pnpm dsh web 启动工作台。')

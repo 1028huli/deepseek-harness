@@ -1,17 +1,53 @@
-<nav id="pages" aria-label="自动化获客"><button data-page="search">搜客</button><button data-page="flow">自动流获客</button><button data-page="customers">客户管理</button><button data-page="tasks">发信任务</button><button data-page="compose" hidden>写邮件</button></nav>
+<nav id="pages" aria-label="自动化获客"><button data-page="flow">自动流获客</button><button data-page="search">搜客</button><button data-page="customers">客户管理</button></nav>
 <div id="workbench"></div>
-<main id="directory" hidden><header><div><h1>客户管理</h1><p id="summary"></p></div><div class="actions-head"><button id="newCustomer" class="primary">新建客户</button><button id="reload">刷新名单</button></div></header>
-<nav id="scopes" aria-label="客户名单"><button data-scope="collected">采集总表</button><button data-scope="public">公海池</button><button data-scope="mine">我的客户</button></nav><section class="workspace"><div id="filters" aria-label="按跟进状态筛选"></div>
+<main id="directory" hidden><header><div><h1>客户管理</h1><p id="summary"></p></div><div class="actions-head"><button id="letterConfig" hidden>开发信配置</button><button id="sendingPolicy" hidden>发信策略配置</button><button id="newCustomer" class="primary">新建客户</button><button id="reload">刷新名单</button></div></header>
+<nav id="scopes" aria-label="客户名单"><button data-scope="collected">采集总表</button><button data-scope="letters" hidden>待发列表</button><button data-scope="public">公海池</button><button data-scope="mine">我的客户</button></nav><section id="lettersWorkspace" class="workspace" hidden><div class="toolbar"><label>开发信状态<select id="letterFilter"><option value="draft">待发草稿</option><option value="queued">发送队列</option><option value="sent">已发送</option><option value="issues">需要处理</option><option value="writing">待生成</option><option value="all">全部</option></select></label><button id="queueLetters" class="primary" disabled>加入发送队列</button><button id="rewriteLetters" disabled>一键重写</button><small id="rewriteProgress" role="status"></small></div>
+<div id="letterNotice" role="status"></div><div class="scroll"><table><thead><tr><th><input type="checkbox" id="selectLetters" aria-label="选择本页待发草稿"></th><th>客户 / 收件邮箱</th><th>主题</th><th>状态</th><th></th></tr></thead><tbody id="letterRows"></tbody></table></div>
+<footer><span id="letterCount"></span><div><button id="prevLetters">上一页</button><button id="nextLetters">下一页</button></div></footer></section><section id="customerWorkspace" class="workspace"><div id="filters" aria-label="按跟进状态筛选"></div>
 <div class="toolbar"><input id="query" type="search" placeholder="搜索公司、邮箱、国家或联系人" aria-label="搜索客户"><select id="mail" aria-label="发信记录"><option value="">全部发信记录</option><option value="replied">已回复</option><option value="awaiting">已发信待回复</option><option value="queued">已加入任务</option><option value="taskSent">任务已发信</option><option value="manual">手动已发信</option><option value="unsent">尚未发信</option></select>
 <select id="rating" aria-label="熟客等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option><option value="unrated">熟客待评级</option></select>
-<button id="batch" class="primary" disabled>加入发信任务</button></div>
-<div id="notice" role="status"></div><div class="scroll"><table><thead><tr><th><input type="checkbox" id="all" aria-label="选择本页可加入任务的客户"></th><th>公司 / 地区</th><th>联系方式</th><th>归属 / 负责人</th><th>跟进状态</th><th>发信记录</th><th>熟客等级</th><th>下次跟进</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+<div id="notice" role="status"></div><div class="scroll"><table><thead><tr><th>公司 / 地区</th><th>联系方式</th><th>归属 / 负责人</th><th>跟进状态</th><th>发信记录</th><th>熟客等级</th><th>下次跟进</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 <footer><span id="count"></span><div><button id="prev">上一页</button><button id="next">下一页</button></div></footer></section></main>
 <dialog id="detail"><form method="dialog"><button aria-label="关闭客户详情" class="close">×</button></form><h2 id="company"></h2><p id="location"></p><dl id="facts"></dl>
-<div class="actions-head"><button id="profileEdit">编辑资料</button><button id="fileCustomer">转为我的客户</button><button id="releaseCustomer">放入公海池</button><button id="claimCustomer">领取客户</button></div>
+<div class="actions-head"><button id="profileEdit">编辑资料</button><button id="fileCustomer">转为我的客户</button><button id="releaseCustomer">退回公海池</button><button id="claimCustomer">领取客户</button></div>
+<form id="customerZoneForm" hidden><label>客户发信时区<input id="customerZone" list="zoneOptions" placeholder="自动识别，或输入时区名称" maxlength="80"></label><datalist id="zoneOptions"></datalist><button>保存时区</button><small id="zoneBasis"></small></form>
 <form id="stageForm"><label>跟进状态<select id="stage"></select></label><label id="gradeLabel" hidden>熟客评级<select id="grade"><option value="">待评级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></label><button class="primary">保存跟进</button></form>
-<div class="actions"><label id="recipientLabel">收件邮箱<select id="recipient"></select></label><button id="compose">写邮件</button><button id="queue">加入发信任务</button><button id="register">登记外部手动发信</button></div><section id="tracking"><h3>跟进记录</h3><ol id="history"></ol><form id="noteForm"><label>本次跟进<textarea id="noteText" maxlength="2000" required></textarea></label><label>下次跟进<input type="datetime-local" id="nextTime"></label><button>保存记录</button></form></section><div id="dialogNotice" role="status"></div></dialog>
+<div class="actions"><button id="register">登记外部手动发信</button></div><section id="tracking"><h3>跟进记录</h3><ol id="history"></ol><form id="noteForm"><label>本次跟进<textarea id="noteText" maxlength="2000" required></textarea></label><label>下次跟进<input type="datetime-local" id="nextTime"></label><button>保存记录</button></form></section><div id="dialogNotice" role="status"></div></dialog>
 <dialog id="editor"><form id="recordForm"><h2 id="recordTitle"></h2>
 <fieldset id="profileFields"><label>公司名称<input name="company" maxlength="200" required></label><label>国家 / 地区<input name="country" maxlength="80"></label><label>主要联系人<input name="contact" maxlength="120"></label><label>邮箱<input type="email" name="email" maxlength="254"></label><label>官网<input name="website" maxlength="255"></label></fieldset>
 <label id="reasonField" hidden>退回原因<textarea name="reason" minlength="2" maxlength="500"></textarea></label>
 <label id="matchField" hidden>相似客户<select name="match"></select></label><p id="recordError" role="status"></p><div class="actions-head"><button type="button" id="cancelRecord">取消</button><button class="primary" id="submitRecord">保存</button></div></form></dialog>
+<dialog id="letterSettings" aria-labelledby="letterSettingsTitle">
+<form id="letterSettingsForm" class="letter-form">
+<h2 id="letterSettingsTitle">开发信配置</h2>
+<label class="check-label"><input id="automaticLetters" type="checkbox">自动发送新开发信</label>
+<small>关闭时，草稿由人工加入发送队列。开启前已有的草稿保留在待发列表。</small>
+<label>首封开发信写信技能<select id="letterSkillMode"><option value="default">系统默认</option><option value="imported">导入的技能</option></select></label>
+<div id="importSkillFields" hidden><label>导入 Markdown 技能文件<input id="letterSkillFile" type="file" accept=".md,text/markdown"></label>
+<small id="letterSkillName"></small><label>技能内容<textarea id="letterSkillText" rows="7" readonly></textarea></label></div>
+<p id="letterSettingsError" role="status"></p><div class="actions-head"><button type="button" id="cancelLetterSettings">取消</button><button class="primary" id="saveLetterSettings">保存配置</button></div>
+</form></dialog>
+<dialog id="rewriteDialog" aria-labelledby="rewriteTitle"><form id="rewriteForm" class="letter-form">
+<h2 id="rewriteTitle">重写首封草稿</h2><p id="rewriteScope"></p><small id="rewriteSkill"></small>
+<p>新稿生成后将替换原主题和正文，保留在待发草稿中。生成失败会保留原稿。</p>
+<p id="rewriteError" role="status"></p><div class="actions-head"><button type="button" id="cancelRewrite" autofocus>取消</button><button class="primary" id="confirmRewrite">开始重写</button></div></form></dialog>
+<dialog id="letterEditor" aria-labelledby="letterEditorTitle"><form id="letterEditorForm" class="letter-form">
+<h2 id="letterEditorTitle">首封开发信</h2><small id="letterRecipient"></small>
+<div class="letter-review">
+<div class="letter-copy"><label>主题<input id="letterSubject" maxlength="160" required autofocus></label><label>正文<textarea id="letterBody" rows="13" maxlength="6000" required></textarea></label></div>
+<details id="letterBackground" open><summary>客户背景</summary><dl id="letterProfile"></dl><section aria-labelledby="letterResearchHeading"><h3 id="letterResearchHeading">最近背调</h3><div id="letterResearch" aria-live="polite"></div></section></details>
+</div>
+<p id="letterEditorError" role="status"></p><div class="actions-head"><button type="button" id="closeLetterEditor">关闭</button><button class="primary" id="saveLetterDraft">保存草稿</button></div></form></dialog>
+<dialog id="policyDialog" aria-labelledby="policyHeading"><form id="policyForm" class="letter-form">
+<h2 id="policyHeading">发信策略配置</h2>
+<section><label class="check-label"><input type="checkbox" id="policyTimed">按客户当地时区发送</label>
+<small>周一至周五 08:00–10:00、13:00–15:00 发送。系统从公司地址识别时区，识别不了时会等待，可在客户的「跟进」中补充。</small></section>
+<section><label class="check-label"><input type="checkbox" id="policyReply">客户已回复时自动跟进</label><small>根据客户最新回信和往来邮件撰写回复，通过原发件邮箱发送。</small>
+<label>跟进写信技能<select id="replyMode"><option value="default">系统默认</option><option value="imported">导入的技能</option></select></label>
+<div class="policy-import" id="replyImport" hidden><label>导入 Markdown 技能文件<input type="file" id="replyFile" accept=".md,text/markdown"></label><small id="replyName"></small><details><summary>查看提示词</summary><textarea id="replyText" rows="4" aria-label="技能提示词" readonly></textarea></details></div></section>
+<section><label class="check-label"><input type="checkbox" id="policySilent">客户未回复时自动跟进</label><small>从上一封实际发出的时间开始计算，跳过周六、周日。收到回复后停止未回复跟进。</small>
+<div class="policy-numbers"><label>最多跟进轮数<input id="policyRounds" type="number" min="1" max="30" required></label><label>间隔工作日数<input id="policyDays" type="number" min="1" max="365" required></label></div>
+<label>跟进写信技能<select id="silentMode"><option value="default">系统默认</option><option value="imported">导入的技能</option></select></label>
+<div class="policy-import" id="silentImport" hidden><label>导入 Markdown 技能文件<input type="file" id="silentFile" accept=".md,text/markdown"></label><small id="silentName"></small><details><summary>查看提示词</summary><textarea id="silentText" rows="4" aria-label="技能提示词" readonly></textarea></details></div></section>
+<p id="policyError" role="status"></p><div class="actions-head"><button type="button" id="policyCancel">取消</button><button class="primary" id="policySave">保存策略</button></div></form></dialog>

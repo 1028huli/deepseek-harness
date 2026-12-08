@@ -11,8 +11,8 @@ export function bindRecords(root,refresh) {
   const el=id=>root.getElementById(id)
   const form=el('recordForm'), fields=form.elements
   let action,row,submitting=false,preview,chosen
-  const titles={new:'新建客户',edit:'编辑客户资料',file:'转为我的客户',release:'放入公海池',claim:'领取客户'}
-  async function open(mode,record) {
+  const titles={new:'新建客户',edit:'编辑客户资料',file:'转为我的客户',release:'退回公海池',claim:'领取客户'}
+  async function open(mode,record,reason='') {
     if(mode==='edit' && !record.customerId) {
       try {
         const {opportunities}=await api('/tools/website-opportunities')
@@ -25,6 +25,7 @@ export function bindRecords(root,refresh) {
     }
     action=mode;row=record;preview=null;chosen=null
     form.reset()
+    if(mode==='release')fields.reason.value=reason
     const profile=mode==='new'||mode==='edit'
     el('profileFields').hidden=!profile;el('profileFields').disabled=!profile
     el('reasonField').hidden=mode!=='release';fields.reason.disabled=mode!=='release';fields.reason.required=mode==='release'

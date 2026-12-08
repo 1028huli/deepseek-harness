@@ -1,0 +1,10 @@
+- dialog "开发信配置":
+  - heading "开发信配置" [level=2]
+  - checkbox "自动发送新开发信"
+  - text: 自动发送新开发信 关闭时，草稿由人工加入发送队列。开启前已有的草稿保留在待发列表。 首封开发信写信技能
+  - combobox "首封开发信写信技能":
+    - option "系统默认" [selected]
+    - option "导入的技能"
+  - status
+  - button "取消"
+  - button "保存配置"

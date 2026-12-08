@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write plugins/trade/README.md
 /install-the-trade-workspace-plugins:
-  en: c2afbbbf58a3c44e
-  zh: 25704ef2547ea16e
+  en: a2dbbfd769d9aaef
+  zh: fd48c76391f2c4a5
 /install-the-trade-workspace-plugins/first-installation:
-  en: d1f1460865e0755f
-  zh: faa734ceec3cd602
+  en: 717179c5e39bbff6
+  zh: b9d30dae95a4c25d
 /install-the-trade-workspace-plugins/first-use:
-  en: 445a78379d914d02
-  zh: a29e2bec7b2b441d
+  en: 457152c890548072
+  zh: 1c4df56b733999cd
 /install-the-trade-workspace-plugins/data-and-ports:
-  en: 5626d6d162fa8275
-  zh: 74d98aa7adfcccc4
+  en: e4d684c0ea4e59b6
+  zh: 4e04779145b5cac7
 /install-the-trade-workspace-plugins/source-and-licenses:
   en: dced720b8350e8e5
   zh: 2f2591e13379aa91

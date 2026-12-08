@@ -1,0 +1,13 @@
+{
+  "name": "dsh-companies",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "搜客公司的档案、联系人和销售备注",
+  "exports": { ".": "./host.mjs", "./client": "./client.js", "./package.json": "./package.json" },
+  "files": ["host.mjs","client.js","panel.js","panel.css","cordis.patch.yml"],
+  "dsh": {
+    "bundle": {"patch":"./cordis.patch.yml"},
+    "client": {"platform":"web","immediately":true,"inject":["@deepseek-ai/dsh-client-ui-layout","@deepseek-ai/dsh-client-ui-sidebar"]}
+  }
+}

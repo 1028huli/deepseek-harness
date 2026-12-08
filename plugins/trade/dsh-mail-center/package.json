@@ -19,7 +19,9 @@
     "cordis.patch.yml",
     "dist",
     "runtime",
-    "README.md"
+    "README.md",
+    "first-letter-delivery.mjs",
+    "followup-thread.mjs"
   ],
   "dsh": {
     "bundle": {

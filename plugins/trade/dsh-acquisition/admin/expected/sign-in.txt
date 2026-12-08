@@ -1,0 +1,31 @@
+- main:
+  - text: Trade workspace
+  - heading "外贸工作台" [level=2]
+  - paragraph: 面向外贸业务的智能工作平台，助力高效获客与全球业务拓展
+  - list:
+    - listitem: 客户开发
+    - listitem: 企业背调
+    - listitem: AI 对话
+  - heading "账号登录" [level=1]
+  - text: 登录账号
+  - textbox "登录账号":
+    - /placeholder: 邮箱或用户名
+  - text: 密码
+  - textbox "密码":
+    - /placeholder: 请输入密码
+  - button "显示密码": 显示
+  - button "登录"
+  - paragraph: 如需开通账号或重置密码，请联系公司管理员。
+  - list:
+    - listitem:
+      - strong: 高效获客
+      - paragraph: 全球客户线索，精准触达
+    - listitem:
+      - strong: 深度背调
+      - paragraph: 企业信息多维洞察与评估
+    - listitem:
+      - strong: AI 智能
+      - paragraph: AI 对话助力业务决策
+    - listitem:
+      - strong: 业务提效
+      - paragraph: 一站式外贸工作流管理

@@ -1,0 +1,45 @@
+# Company administration
+
+English | [中文](README.zh.md)
+
+The Web profile serves an independent sign-in at `/trade-admin/`. The platform administrator creates companies, initializes their administrators, views members, sets seat limits and manages employees. A company administrator manages employees and assigns sales, manager or administrator roles within their own company. Each active account, including a company administrator, occupies one seat. Suspending an employee releases the seat and invalidates their current sessions. Activating a member and changing the limit serialize on the same company row in MySQL.
+
+The DSH Web sidebar opens Trade workspace on the same port at `/trade-admin/`. Platform administrators can see each company’s total members and active seats and reset the password of a member. Company administrators see their own employee management page. Employees use the business pages. Passwords are shown to the operator when creating or resetting an account. Reset invalidates the previous password and sessions.
+
+## Employee workspace
+
+Employees sign in with accounts created by their administrator. The Web workspace includes Customers, Companies and Acquisition. Companies shows collected prospect profiles. Platform Company administration manages tenant accounts and seats. Sales representatives see their own records, sales managers see their authorized departments and company administrators see their own company. The same database stores customer records, company profiles and acquisition runs. Keyword acquisition uses AnySearch and checks public websites that allow crawling. Employees can also enter a public HTTPS company website directly. New customers belong to the employee who started the run. A domain already collected by the same company keeps its current owner.
+
+Set `TRADE_ANYSEARCH_API_KEY` to use a specific search account. Otherwise, keyword discovery uses anonymous AnySearch requests. The Web workflow searches and verifies public sites. The local plugin continues to provide CLI research.
+
+The bottom-left DSH account menu and Settings → Account settings use the same company login as the workbench. Members can change their email and password after confirming their current password. A configured platform alias remains the sign-in name. Changing an email or password invalidates other sessions and issues a fresh session to the current browser. The DSH sidebar shows Employee management for company administrators and All employees for platform administrators. The platform directory searches across companies.
+
+## Accounts and models
+
+The Web root opens the Tiancheng Education sign-in page at `/trade-admin/login` when the company session is missing or expired. The page offers Chinese and English and links to the company website. Members can sign in with their assigned email or username and show or hide their password. After sign-in, browsers with local DSH owner access return to the native workbench. Other browsers open the Trade workspace. Signing out from the native workbench returns to the login page, including in other open workbench tabs. Company credentials do not authorize the native DSH owner API.
+
+Platform administrators manage their own providers and default under Settings → Models → My models. They select a company in the same section to add shared models and set one enabled model as the default for new conversations. Inside Harness, Company management → Configure models opens that same Settings section for the selected company. The standalone Trade workspace also offers company model management. Company administrators and employees can add their own OpenAI-compatible providers under Model settings and choose a provider in a conversation. Switching models in a session applies to that session. A model configuration takes a public HTTPS provider address, model ID and API key. MySQL stores API keys as authenticated ciphertext. Keep the private `$DSH_HOME/trade-admin/model-key` file with database backups. Editing an existing configuration without entering a key retains its key. Changing an API address requires entering a key. Employees can also open the personal provider form directly from the conversation model picker.
+
+The Trade Web profile opens plugin management directly from the sidebar. Add plugin at the upper right offers plugin creation. Native Web Settings → Models reuses the Harness inline custom provider editor and reads and writes the same MySQL configuration through the Trade backend. Each managed configuration supports one model ID at a public HTTPS OpenAI Chat Completions endpoint. The native model picker requires both the local owner's Web access and an active Trade workspace sign-in. Sign-out clears the available models and cancels pending model requests. Native conversations use the company and personal providers for text and tool calls. The separate acquisition runner keeps its own settings.
+
+Company administrators configure separate Volcengine Agent Plan keys for Seedream images and Seedance videos under **火山技能密钥**. Platform administrators can manage each company from its row in Company management and set their own two keys in Account settings. A member uses only their company’s configuration. Platform accounts use their own configuration. The server stores AES-256-GCM ciphertext in MySQL and returns only configured status. Key changes take effect on the next provider request. The native trade conversation authorizes the installed skills to call the local relay. Only the relay sends the selected key to Volcengine. Managed video history is scoped to tasks created through this relay.
+
+## Run locally
+
+Use the [trade runtime setup](../../README.md) to materialize the acquisition runtime and its npm dependencies. Set `DSH_HOME` to a dedicated profile directory and `TRADE_ADMIN_DATABASE_URL` to an empty MySQL database owned by the backend. From the repository root run:
+
+```sh
+node plugins/trade/dsh-acquisition/admin/setup.mjs
+pnpm dsh plugin --profile web add "$PWD/plugins/trade/dsh-acquisition/admin"
+pnpm dsh web --host 127.0.0.1 --port 3080 --no-open
+```
+
+Open `http://127.0.0.1:3080/trade-admin/`. Initial platform credentials are generated in `$DSH_HOME/trade-admin/platform-login.txt`. Set `TRADE_ADMIN_EMAIL` before initialization to choose a different login email. The plugin loads its database configuration from `$DSH_HOME/trade-admin/database.json`. Keep both files private. The acquisition runtime directory must remain beside this plugin.
+
+The administration profile can map a username to one existing platform user. Set `platformLogin` in the private `database.json` to an object containing `alias` and the platform user’s `userId`. With this mapping, that platform user signs in with the alias. Employee sign-in uses their email addresses.
+
+For a server deployment, expose only the `/trade-admin/` path through an HTTPS reverse proxy, set `TRADE_ADMIN_HTTPS=1` and keep the DSH owner interface and MySQL on the private network. Re-run setup on an existing administration profile to create the business tables and the company and platform default tables. The cloud pilot uses the same database for accounts and business data. The local desktop client and single-user plugin retain their own identities.
+
+For the MySQL admission regression, set `TRADE_ADMIN_TEST_URL` to a running disposable administration endpoint and `TRADE_ADMIN_TEST_LOGIN_FILE` to its platform login file. Run `node --test plugins/trade/dsh-acquisition/admin/management.test.mjs`. Each run provisions two test companies.
+
+Set `TRADE_ADMIN_TEST_ACQUISITION_SITE` to a public HTTPS website to test independent acquisition, deduplication within a company and cross-company write rejection.

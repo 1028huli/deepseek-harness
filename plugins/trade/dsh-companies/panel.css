@@ -1,0 +1,164 @@
+:host {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  color: #192e2a;
+  background: #f4f7f6;
+  color-scheme: light;
+}
+* {
+  box-sizing: border-box;
+}
+main {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 38px);
+}
+header,
+.tools,
+footer,
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+h1 {
+  font-size: clamp(22px, 3vw, 30px);
+  margin: 0;
+}
+h2 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+header {
+  margin-bottom: 18px;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  background: white;
+  cursor: pointer;
+  border: 1px solid #d3deda;
+  border-radius: 7px;
+  padding: 6px 13px;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button:hover:not(:disabled) {
+  border-color: #528777;
+}
+button.primary {
+  background: #166751;
+  color: white;
+}
+.link {
+  padding: 0;
+  border: 0;
+  color: #126653;
+  background: transparent;
+  text-align: left;
+  font-weight: 600;
+}
+a {
+  color: #126653;
+  overflow-wrap: anywhere;
+}
+.card {
+  background: white;
+  border: 1px solid #dce5e1;
+  border-radius: 12px;
+  margin-bottom: 14px;
+  padding: 18px;
+}
+.tools {
+  margin-bottom: 12px;
+}
+input {
+  width: min(390px, 100%);
+  padding: 8px 12px;
+  border: 1px solid #cbdad4;
+  border-radius: 7px;
+}
+.scroll {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+td,
+th {
+  padding: 10px 9px;
+  border-bottom: 1px solid #e6eeea;
+  vertical-align: top;
+}
+th,
+dt,
+small,
+footer {
+  color: #526b62;
+}
+td {
+  max-width: 330px;
+  overflow-wrap: anywhere;
+}
+footer {
+  margin-top: 15px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 16px;
+}
+dl,
+dd,
+p {
+  margin: 0;
+}
+dd {
+  overflow-wrap: anywhere;
+}
+.section-head {
+  margin-bottom: 10px;
+}
+.section-head h2 {
+  margin: 0;
+}
+textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #cbdad4;
+  border-radius: 7px;
+  resize: vertical;
+}
+.notes-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.preserve {
+  white-space: pre-wrap;
+}
+li {
+  margin: 0.35em 0;
+}
+.error {
+  color: #9f342c;
+}
+[hidden] {
+  display: none;
+}

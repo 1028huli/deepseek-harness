@@ -1,0 +1,12 @@
+- term: 主营业务
+- definition: 礼品经销
+- term: 采集说明
+- definition: 提供品牌定制服务
+- term: 国家 / 地区
+- definition: 英国
+- term: 官网
+- definition:
+  - link "alpha.example.test":
+    - /url: https://alpha.example.test/
+- term: 联系人
+- definition: Robin · 采购

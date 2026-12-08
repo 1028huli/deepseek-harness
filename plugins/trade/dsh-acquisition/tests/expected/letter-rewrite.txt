@@ -1,0 +1,8 @@
+- dialog "重写首封草稿":
+  - heading "重写首封草稿" [level=2]
+  - paragraph: 全部待发首封草稿（含其他分页） · 22 封
+  - text: 本次写信技能 · 礼品行业.md
+  - paragraph: 新稿生成后将替换原主题和正文，保留在待发草稿中。生成失败会保留原稿。
+  - status
+  - button "取消"
+  - button "开始重写"

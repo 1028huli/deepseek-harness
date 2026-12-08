@@ -1,4 +1,6 @@
 import { fork } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +22,9 @@ surface.use((req, res, next) => {
   if (req.headers.host !== '127.0.0.1:' + config.env.PORT) return res.sendStatus(403)
   if (req.path.startsWith('/api/integrations/runner-agent/') && req.headers.authorization?.startsWith('Runner ')) return next()
   if (!req.path.startsWith('/api/') || req.headers['x-acquisition-gate'] !== key) return res.sendStatus(403)
+  if (!['GET', 'HEAD'].includes(req.method) && /^\/api\/(?:development-email|outreach-[^/]+|sender-mailboxes|mail-center|outbound-emails|auto-flow\/complete-send)(?:\/|$)/.test(req.path)) {
+    return res.status(410).json({ message: '请在邮件中心处理发信任务' })
+  }
   const owner = getStore().users.find(u => u.id === config.owner && u.teamId === config.team && u.status === 'active')
   if (!owner) return res.sendStatus(503)
   delete req.headers.cookie
@@ -27,7 +32,19 @@ surface.use((req, res, next) => {
   next()
 })
 surface.use(app)
-app.listen = surface.listen.bind(surface)
+const {composeFirstLetter,checkRecipient} = await import('./first-letter-writer.mjs')
+const {requireAuth} = await import('./runtime/backend/src/auth.ts')
+app.post('/api/private-first-letter/:action',requireAuth,async (req,res,next)=>{
+  try {
+    const store=getStore()
+    const user=store.users.find(r=>r.id===req.user.id && r.teamId===req.user.teamId)
+    if (req.params.action==='write') return res.json(await composeFirstLetter(req.user,user,req.body))
+    if (req.params.action==='check') return res.json(await checkRecipient(store,req.user,req.body))
+    res.sendStatus(404)
+  } catch (err) { next(err) }
+})
+const httpServer = createServer(surface)
+app.listen = httpServer.listen.bind(httpServer)
 for (const [file, register] of Object.entries({
   auth:'Auth', iam:'Iam', workspace:'Workspace', mail:'Mail', outreach:'Outreach', customers:'Customers',
   leads:'Leads', 'ai-engine':'AiEngine', system:'System', tools:'Tools', 'prospect-list':'ProspectList',
@@ -38,6 +55,9 @@ app.use((err, req, res, next) => {
   res.status(err.name === 'ZodError' ? 400 : err.status || 500).json({ message: err.message, code: err.code })
 })
 let runner, retry, stopping = false
+app.on('local-runner:cancel', taskId => {
+  if (runner?.connected) runner.send({ type: 'cancel-task', taskId }, () => {})
+})
 function startRunner() {
   runner = fork(join(runtime, 'goodjob-runner/dist/cli.js'), ['start'], {
     cwd: join(home,'workspace'), execArgv: [], stdio: ['ignore','inherit','inherit','ipc'],
@@ -51,6 +71,6 @@ function stopRunner() { stopping = true; clearTimeout(retry); runner?.kill() }
 process.on('SIGTERM', stopRunner)
 process.on('SIGINT', stopRunner)
 process.on('disconnect', () => { stopRunner(); process.kill(process.pid,'SIGTERM') })
-await startServer()
+await Promise.all([once(httpServer, 'listening'), startServer({ enableOutreach: false })])
 if(config.runnerEnabled!==false)startRunner()
 process.send?.({ ready: true })

@@ -19,6 +19,12 @@ export function apply(ctx) {
   const {owner,team}=config
   const pool=mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:5})
   const service=localService(home,config,pool)
+  ctx.on('trade/first-letter-delivery',(account,letter)=>{
+    if (account.owner===owner && account.team===team) return service.internal('deliver',letter)
+  })
+  ctx.on('trade/followup-threads',(account,parents)=>{
+    if(account.owner===owner && account.team===team)return service.internal('threads',{parents})
+  })
   service.ready().catch(e=>ctx.logger.warn('邮件服务暂不可用：'+e.message))
   ctx.effect(() => () => {service.stop();return pool.end()})
   ctx.effect(() => ctx.webServer.register({

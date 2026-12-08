@@ -19,6 +19,7 @@ export function project(candidates, tasks, deliveries, saved, flowDrafts = [], m
     nextReminder:c.next_reminder || "", candidateOwner:c.owner_id, contactEmail:c.customer_email || "", phone:c.phone || "",
     updatedAt:stamp(c.status_changed_at || c.created_at), description:c.description || "", originalContact:c.contact_info || "", people:c.extracted_contacts_json || [],
     history:[], mailHistory:[], replied:null,
+    locationEvidence:c.location_evidence || [],billingAddress:c.billing_address || '',
     id:c.id, company:c.company, country:c.country, website:c.website, contact:c.contact,
     contactInfo:c.contact_info, business:c.business, source:c.source_label || c.source, created:stamp(c.created_epoch ? Number(c.created_epoch)*1000 : c.created_at),
     emails:emails([c.customer_email,c.contact_info,...contacts(c.extracted_contacts_json),c.lead_email,
@@ -73,9 +74,9 @@ export function project(candidates, tasks, deliveries, saved, flowDrafts = [], m
   for (const log of deliveries) {
     if (log.dispatch_status && log.dispatch_status !== 'sent') continue
     const entityKey = (['prospect','prospect_candidate'].includes(log.entity_type) ? 'candidate' : log.entity_type)+':'+log.entity_id
-    const linked = (log.sameSource ? byEntity : mailMatches).get(entityKey)
+    const linked = log.source==='first-letter-queue' ? byEntity.get('candidate:'+log.entity_id) : (log.sameSource ? byEntity : mailMatches).get(entityKey)
     const matched = linked ? [linked] : log.entityOnly ? [] : emails(log.recipient).map(addr => byEmail.get(addr)).filter(Boolean)
-    const automated = /batch|sequence|auto.flow|outreach.plan/i.test((log.request_id || '')+' '+log.source)
+    const automated = log.source==='first-letter-queue' || /batch|sequence|auto.flow|outreach.plan/i.test((log.request_id || '')+' '+log.source)
     for (const row of new Set(matched)) {
       const field = automated ? 'taskSent' : 'manualSent'
       row.replied = latest(row.replied,stamp(log.replied_at))
@@ -125,7 +126,7 @@ export async function readPipeline(pool,owner,team) {
   const query = async (sql,params=[owner,team]) => (await pool.execute(sql,params))[0]
   const [candidates,profiles,batches,plans,deliveries,saved,flowDrafts,mail,events,ownership,activities] = await Promise.all([
     query(`SELECT c.id,c.owner_id,c.company,c.country,c.website,c.contact,c.business,c.contact_info,c.extracted_contacts_json,
-      c.source,c.source_label,c.created_at,UNIX_TIMESTAMP(c.created_at) AS created_epoch,c.status_changed_at,c.description,c.lead_id,
+      JSON_EXTRACT(c.website_probe_attempts_json,'$[*].evidence') AS location_evidence,c.source,c.source_label,c.created_at,UNIX_TIMESTAMP(c.created_at) AS created_epoch,c.status_changed_at,c.description,c.lead_id,
       COALESCE(NULLIF(c.customer_id,''),l.converted_customer_id) AS customer_id,c.last_development_email_at,c.last_development_email_to,l.email AS lead_email
       FROM website_opportunities c LEFT JOIN leads l ON l.id=c.lead_id AND l.team_id=c.team_id
       LEFT JOIN customers u ON u.id=COALESCE(NULLIF(c.customer_id,''),l.converted_customer_id) AND u.team_id=c.team_id
@@ -153,7 +154,7 @@ export async function readPipeline(pool,owner,team) {
   for (const row of candidates) {
     const p=byId.get(row.customer_id)
     if (!p) continue
-    Object.assign(row,{company:p.company,country:p.country,website:p.website,contact:p.contact,phone:p.phone,customer_email:p.email,
+    Object.assign(row,{billing_address:p.billing_address,company:p.company,country:p.country,website:p.website,contact:p.contact,phone:p.phone,customer_email:p.email,
       customer_contacts:p.acquisition_contacts_json,assignee:p.owner_id,owner_name:p.owner_name,pool_status:p.pool_status || 'owned',
       ownership_version:p.ownership_version,next_reminder:p.next_reminder})
   }
@@ -161,7 +162,7 @@ export async function readPipeline(pool,owner,team) {
   const timeline=new Map()
   function add(id,item) { if (!timeline.has(id)) timeline.set(id,[]);timeline.get(id).push(item) }
   for(const e of events) add(e.record_id,{kind:e.kind,content:e.content,actor:e.actor,at:stamp(e.created_at),next:stamp(e.next_at)})
-  for(const e of ownership) add('customer:'+e.customer_id,{kind:'ownership',content:e.event_type==='claim' || e.event_type==='claimed'?'领取客户':'退回公海池'+(e.reason?' · '+e.reason:''),actor:e.actor,at:stamp(Number(e.event_epoch)*1000)})
+  for(const e of ownership) add('customer:'+e.customer_id,{kind:'ownership',content:e.event_type==='claim' || e.event_type==='claimed'?(e.reason==='采集任务自动领取'?e.reason:'领取客户'):'退回公海池'+(e.reason?' · '+e.reason:''),actor:e.actor,at:stamp(Number(e.event_epoch)*1000)})
   for(const e of activities) add('customer:'+e.customer_id,{kind:'activity',content:e.content,actor:e.actor,at:stamp(Number(e.event_epoch)*1000),next:e.next_reminder})
   const byCustomer=new Map()
   for(const row of rows) if(row.customerId){
@@ -213,7 +214,7 @@ async function applyFollowup(pool,owner,team,input) {
     if (row.registered) return
   } else if (action === 'stage' && [null,'regular','unsuitable','negotiating'].includes(stage)) {
     if (stage && stage !== 'unsuitable' && !row.sent) throw error(422,'请先完成发信或登记已手动发信')
-    content='跟进状态更新为'+({regular:'熟客',negotiating:'成交中',unsuitable:'不合适'}[stage] || (row.sent?'沟通中':row.queued?'已加入任务':'待发信'))+(stage==='regular' && grade?' · '+grade:'')
+    content='跟进状态更新为'+({regular:'熟客',negotiating:'成交中',unsuitable:'客户不合适'}[stage] || (row.sent?'沟通中':row.queued?'已加入任务':'待发信'))+(stage==='regular' && grade?' · '+grade:'')
     nextStage = stage
     nextGrade = stage === 'regular' ? grade : null
     if (nextGrade !== null && !['S','A','B','C'].includes(nextGrade)) throw error(400,'熟客等级无效')

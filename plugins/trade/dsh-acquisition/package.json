@@ -26,7 +26,20 @@
     "panel.css",
     "panel.js",
     "records.js",
-    "pipeline.test.mjs"
+    "pipeline.test.mjs",
+    "ownership.test.mjs",
+    "discovery.test.mjs",
+    "worker-startup.test.mjs",
+    "admin",
+    "first-letters.mjs",
+    "first-letter-writer.mjs",
+    "first-letter-panel.js",
+    "first-letter.test.mjs",
+    "sending-time.mjs",
+    "sending-policy.mjs",
+    "mail-followups.mjs",
+    "sending-policy-panel.js",
+    "sending-policy.test.mjs"
   ],
   "dsh": {
     "bundle": {
@@ -42,10 +55,12 @@
     }
   },
   "dependencies": {
+    "city-timezones": "1.3.4",
+    "countries-and-timezones": "3.11.0",
     "mysql2": "3.22.5"
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test pipeline.test.mjs"
+    "test": "node --test pipeline.test.mjs ownership.test.mjs discovery.test.mjs worker-startup.test.mjs first-letter.test.mjs sending-policy.test.mjs"
   }
 }

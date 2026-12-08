@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-This fork includes two independent Web plugins. Installation adds Mail center, Customer acquisition, and Customers to the Harness sidebar. Each installation starts with its own empty databases.
+The installer adds Mail center, Customer acquisition, Customers, and Companies to the Harness sidebar. The optional [trade administration plugin](dsh-acquisition/admin/README.md) manages company accounts, staff, and model settings. Each installation starts with its own empty databases.
 
 ## First installation
 
@@ -17,7 +17,7 @@ python3 plugins/trade/setup/install.py
 pnpm dsh web
 ```
 
-Open the local sign-in link issued at launch. At the first-run preview notice, click Continue. To explore the plugins before configuring a model, choose Add API key and then Configure later. The installer builds the plugins, starts a dedicated local MySQL instance, provisions two database accounts, pairs the acquisition runner, and registers both plugins in the Web profile. For subsequent launches, run `pnpm dsh web` from the same checkout. Keep the checkout in place because the profile links to its plugin directories.
+Open the local sign-in link issued at launch. At the first-run preview notice, click Continue. To explore the plugins before configuring a model, choose Add API key and then Configure later. The installer builds the plugins, starts a dedicated local MySQL instance, provisions two database accounts, pairs the acquisition runner, and registers the acquisition, mail, and company directory plugins in the Web profile. For subsequent launches, run `pnpm dsh web` from the same checkout. Keep the checkout in place because the profile links to its plugin directories.
 
 ## First use
 
@@ -25,9 +25,12 @@ Open the local sign-in link issued at launch. At the first-run preview notice, c
 | --- | --- |
 | Mail center | Connect your own mailbox in mail settings to use the inbox, drafts, and sending tasks. The message list starts empty. |
 | Customer acquisition | Search for leads or run an automated flow. For live searches, install and sign in to a supported Codex CLI and provide Chrome and network access. Keep the page open during automated flows. |
-| Customers | Select collected leads for the public pool, then claim customers for follow-up. Successful sends move them to the communication stage. Record negotiations, unsuitable customers, and regular customers with S/A/B/C ratings. |
+| Companies | Review collected companies, contacts, and sales notes. |
+| Customers | New search and flow customers are assigned to the task owner. Mark an unsuitable customer or return a customer you cannot win to the public pool for others to claim. Successful sends move them to the communication stage. Record negotiations, unsuitable customers, and regular customers with S/A/B/C ratings. |
 
 ## Data and ports
+
+The acquisition and mail databases create tables for exams, commissions, orders, trade documents, WeCom, WhatsApp, notes, and import/export jobs on the first saved record in each module. Existing module tables are loaded at startup.
 
 The default data directory is `~/.dsh`. The dedicated MySQL instance under `acquisition/service/mysql` stores the `acquisition` and `mail_center` databases. The `trade-install` directory and the two plugin `service` directories contain locally generated credentials. Back up the database and its configuration keys together.
 

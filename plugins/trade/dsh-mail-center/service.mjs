@@ -56,5 +56,15 @@ export function localService(home, config, pool) {
       upstream.once('error',reject);req.pipe(upstream)
     })
   }
-  return {ready,proxy,stop(){ closed=true;worker?.kill() }}
+  async function internal(action, payload) {
+    await ready()
+    const response = await fetch('http://127.0.0.1:'+config.env.PORT+'/api/private-first-letter/'+action,{
+      method:'POST',headers:{'content-type':'application/json','x-acquisition-gate':key},body:JSON.stringify(payload),
+      signal:AbortSignal.timeout(180000),
+    })
+    const result = await response.json()
+    if (!response.ok) throw Error(result.message || '开发信服务暂不可用')
+    return result
+  }
+  return {ready,proxy,internal,stop(){ closed=true;worker?.kill() }}
 }
