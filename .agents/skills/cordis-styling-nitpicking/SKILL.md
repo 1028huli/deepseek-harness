@@ -1,6 +1,12 @@
 ---
 name: cordis-styling-nitpicking
 description: Use during code review of DeepSeek Harness Cordis plugins and helpers reachable from their entrypoints, including pull requests, and during focused lifecycle audits. Checks singleton state, unreversed side effects, and cleanup dependencies released before consumers finish; reports substantiated P0 findings with ownership evidence and deterministic verification.
+metadata:
+  display:
+    title:
+      zh: Cordis 插件生命周期审查
+    description:
+      zh: 检查插件的共享状态、资源释放和清理顺序，定位可复现的生命周期问题。
 ---
 
 # Cordis Ownership and Lifecycle Audit

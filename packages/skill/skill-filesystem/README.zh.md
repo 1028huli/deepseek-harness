@@ -25,6 +25,8 @@ agent（智能体）可以使用来自仓库、自定义目录或用户 agent �
 <a id="use-this-package"></a>
 ## 使用本包
 
+管理页将上传的技能安装到用户 DSH 技能目录。每次最多上传 256 个文件，总大小上限为 8 MiB，顶层必须有有效的 `SKILL.md`。同名安装不会覆盖已有文件。卸载支持默认用户和项目目录中的直属技能文件夹或单个 Markdown 文件，操作时重新核对名称和路径。链接和提供方维护的副本供查看。管理列表可从 `metadata.display.title` 和 `metadata.display.description` 分别读取按语言标记填写的名称和简介。例如，`metadata.display.title.zh` 是中文名称，`name` 始终作为调用标识。
+
 挂载插件即可让本地 skill 对 agent 可用。它扫描下方的项目、自定义与用户 skill 根目录，把每个 skill 的 frontmatter 解析为目录条目，并按需加载正文；它还会监视这些根目录，使新增、改名或删除的 skill 无需重启即可进入下一次目录。
 
 ### 何时选择

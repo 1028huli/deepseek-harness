@@ -29,7 +29,7 @@ Desktop product events use the optional [product analytics service](../product-a
 
 The section title and introduction form one group above the provider list. Expanded model fields separate adjacent field groups more than labels from their controls, and model-list actions follow the shared control-radius scale.
 
-Saving credentials or a custom provider preserves the selected model. The user can select an available model from the composer.
+Saving credentials or a custom provider preserves the selected model. The user can select an available model from the composer. Opening the page from **Add custom model** starts in the custom API editor.
 
 DeepSeek Account appears first and DeepSeek API second in the provider list; third-party providers retain their directory order.
 
@@ -40,6 +40,8 @@ A provider with a stored catalog error remains visible with its diagnostic and e
 After Apply closes an editor, its saved status appears when the current provider, settings, and credential snapshot is ready. Opening any row's editor, adding a provider, and opening a removal confirmation wait for that refresh. A newly opened Models section, or one retrying after a page-load failure, waits for a ready snapshot before mounting editors. A background refresh preserves an open draft while its editor remains mounted; a failed page load or provider removal can close it.
 
 Host configuration `credentialOnboarding` defaults to `true`. The Electron preload marker suppresses automatic credential onboarding and the Web welcome notice; Models settings and explicit API-key editing remain available. The [account plugin](../ui-settings-account/README.md#desktop-onboarding) owns the Desktop introduction. Other native shells can disable only the credential step with `credentialOnboarding: false`. The field is volatile and reaches the browser through the plugin's [synced Config](../modules/README.md#synced-plugin-configuration): a change decides whether a credential step that has not mounted yet opens on its own, while a step that already mounted keeps its decision, so an open step stays open. A browser that receives no value uses `true`. The field is configuration, not a durable completion marker.
+
+Managed deployments activate this plugin with `managedProviders: true` and provide the browser `managedModelSettings` service. Employees see company and personal models. Platform administrators manage their own providers and default in My models. Selecting a company opens that company’s shared models and default. Both views use the inline Custom model API editor and save through the service. The managed section omits profile providers and DeepSeek onboarding.
 
 ### API keys
 

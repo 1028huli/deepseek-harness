@@ -46,6 +46,12 @@ export type ModelMenuOptions = ModelMenuControls & {
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
+    /** Configuration entry offered by the settings shell when it can open the models section. */
+    'conversation.input.model.setup': {
+      kind: 'single'
+      scope: 'session'
+      owner: Pick<ModelMenuControls, 'dismiss'> & { inMenu: boolean }
+    }
     /**
      * Session options appended after model and reasoning controls in the root menu.
      * Render each interactive entry as a `button` with role `menuitem`, `menuitemradio`, or `switch`:

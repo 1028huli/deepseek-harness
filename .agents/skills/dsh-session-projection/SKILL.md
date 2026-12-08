@@ -1,6 +1,12 @@
 ---
 name: dsh-session-projection
 description: Use when creating, extending, or reviewing a DeepSeek Harness session projection, or migrating session-derived recovery state to one.
+metadata:
+  display:
+    title:
+      zh: 会话事件与状态视图
+    description:
+      zh: 从会话事件生成可查询的状态视图，并验证事件回放能还原相同结果。
 ---
 
 # Session Projection Rules

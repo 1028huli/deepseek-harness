@@ -1,6 +1,12 @@
 ---
 name: dsh-doc
 description: Use when a task needs facts about DeepSeek Harness (DSH) itself, such as how a feature, setting, plugin, agent preset, tool, or Cordis API of the running installation works; when the user asks to design, review, build, install, enable, or debug a DSH plugin, bundle, MCP connection, agent preset, plugin icon or detail page, or a DSH tool definition or skill; and when upgrading a plugin or profile to a newer DSH release. Loading it grants no permission to change files or the profile.
+metadata:
+  display:
+    title:
+      zh: 工作台使用与插件开发
+    description:
+      zh: 查询工作台的功能和配置，了解如何开发、安装和调试插件、工具与智能体预设。
 ---
 
 # DeepSeek Harness documentation

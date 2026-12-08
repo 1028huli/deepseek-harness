@@ -76,7 +76,7 @@ interface EffortChoice {
 export function ModelSelect(
   { locked, available, directory, load, select, resolveText, t, renderSlot, useMobile, useDocumentPortal }:
   ModelSelectInjected & Pick<PropsRuntime<'conversation.input.model'>, 'locked' | 'useMobile' | 'useDocumentPortal'> & PropsLocale<'model'>
-    & Omit<PropsRenderSlots<'conversation.input.model.label' | 'conversation.input.model.options' | 'conversation.input.model.pane'>, 'SessionProvider'>,
+    & Omit<PropsRenderSlots<'conversation.input.model.label' | 'conversation.input.model.setup' | 'conversation.input.model.options' | 'conversation.input.model.pane'>, 'SessionProvider'>,
 ) {
   const state = useSyncExternalStore(
     fn => directory.subscribe(fn),
@@ -100,6 +100,7 @@ export function ModelSelect(
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const searchRef = useRef<HTMLInputElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const setupRef = useRef<HTMLDivElement | null>(null)
   const groupsRef = useRef<HTMLDivElement | null>(null)
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const id = useId()
@@ -299,7 +300,7 @@ export function ModelSelect(
 
   const moveFocus = (offset: number): void => {
     const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>(
-      'button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled]), button[role="switch"]:not([disabled])',
+      'button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled]), button[role="switch"]:not([disabled]), [data-model-setup] button:not([disabled])',
     ) ?? [])
     if (items.length === 0) return
     const active = items.findIndex(item => item === document.activeElement)
@@ -329,6 +330,16 @@ export function ModelSelect(
     }
     if (pane.kind === 'model' && showSearch && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault()
+      const setup = setupRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')
+      if (setup && (event.target === setup || visibleModels.length === 0
+        || (event.key === 'ArrowDown' ? activeModelIndex === visibleModels.length - 1 : activeModelIndex === 0))) {
+        if (event.target !== setup || visibleModels.length === 0) setup.focus()
+        else {
+          setHighlightedIndex(event.key === 'ArrowDown' ? 0 : visibleModels.length - 1)
+          searchRef.current?.focus()
+        }
+        return
+      }
       if (!busy && visibleModels.length > 0) {
         const direction = event.key === 'ArrowDown' ? 1 : -1
         setHighlightedIndex((activeModelIndex + direction + visibleModels.length) % visibleModels.length)
@@ -361,7 +372,7 @@ export function ModelSelect(
       // so the keystroke stays unconsumed there.
       const focused = document.activeElement
       const rows = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>(
-        'button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled]), button[role="switch"]:not([disabled])',
+        'button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled]), button[role="switch"]:not([disabled]), [data-model-setup] button:not([disabled])',
       ) ?? [])
       const row = rows.find(item => item === focused)
       if (row !== undefined) {
@@ -564,6 +575,7 @@ export function ModelSelect(
                 </button>
               )}
               {renderSlot('conversation.input.model.options', { ...controls, openPane: (pane) => { drill({ kind: 'detail', pane }) } })}
+              {renderSlot('conversation.input.model.setup', { dismiss: controls.dismiss, inMenu: true })}
             </>
           )}
 
@@ -668,6 +680,12 @@ export function ModelSelect(
                 <div className={css.empty} role="status">{t(choices.length === 0 ? 'empty.models' : 'search.empty')}</div>
               )}
             </>
+          )}
+
+          {pane.kind === 'model' && currentChoice === undefined && state.status === 'ready' && (
+            <div ref={setupRef} className={css.setupAction} data-model-setup="">
+              {renderSlot('conversation.input.model.setup', { dismiss: controls.dismiss, inMenu: false })}
+            </div>
           )}
 
           {pane.kind === 'effort' && (

@@ -1,6 +1,12 @@
 ---
 name: dsh-code-review
 description: Use when reviewing a pull request in the deepseek-harness repo — orients the reviewer to this codebase's standards (AGENTS.md conventions, defensive patterns, ADRs, quality gates) and the review-specific checks that code alone can't show
+metadata:
+  display:
+    title:
+      zh: 代码变更审查
+    description:
+      zh: 按项目规范审查合并请求，检查代码风格、资源清理和测试覆盖。
 ---
 
 # Reviewing a DeepSeek-Harness PR

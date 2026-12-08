@@ -2,6 +2,12 @@
 name: dsh-pr-description
 description: Use when creating a deepseek-harness pull request, or when updating its description after later changes or a handled review round. Defines each description section, Issue references, module responsibilities and dependency edges, test design, change-specific disclosures, and the AI Usage section with its levels, stages, grading rules, AI-DECLARATION badge, and update timing.
 user-invocable: false
+metadata:
+  display:
+    title:
+      zh: 合并请求说明撰写
+    description:
+      zh: 整理变更目的、关联问题、模块影响和验证结果，写成便于审查的说明。
 ---
 
 # Writing PR descriptions

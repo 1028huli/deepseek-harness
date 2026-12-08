@@ -139,6 +139,8 @@ interface SkillCatalogSnapshot {
 }
 ```
 
+`SkillInventorySnapshot` 为每个副本的摘要保留其提供方的可选元数据，同名且优先级较低的副本也会返回。
+
 `SkillCandidate` 是提供方到注册表的形状。`locator` 是提供方的不透明状态；注册表只存储它并在调用获胜提供方的 `get()` 时传回。
 
 ```ts type-equiv
@@ -263,6 +265,36 @@ Host service backing `ctx.remote.skills` without activating a cold Agent.
 
 Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/api/session-controller/src/skill-catalog.ts)
 
+<a id="ctxskillmanager--skillmanager"></a>
+
+### `ctx.skillManager` — `SkillManager`
+
+Global management commands available to the host owner.
+
+```ts cordis-catalog
+/**
+ * Read project, user and plugin installations before same-name precedence is applied.
+ * @param signal - cancels discovery when the page closes.
+ * @returns installations and whether all configured providers were readable.
+ */
+@Remote async list(signal: AbortSignal): Promise<{ skills: InstalledSkill[]; complete: boolean }>
+
+/**
+ * Install uploaded files as one user skill, preserving relative assets.
+ * @param files - instruction document and optional bundle assets.
+ * @returns the installed name.
+ */
+@Remote async installSkill(files: SkillUploadFile[]): Promise<string>
+
+/**
+ * Remove a local copy after confirming that its name and location still match.
+ * @param request - selected installation from the owner's catalog.
+ */
+@Remote async uninstallSkill(request: { name: string; path: string; source: string }): Promise<void>
+```
+
+Source: [`packages/api/session-controller/src/skill-manager.ts`](../../packages/api/session-controller/src/skill-manager.ts)
+
 <a id="ctxskills--skillregistry"></a>
 
 ### `ctx.skills` — `SkillRegistry`
@@ -314,6 +346,13 @@ async list(options: SkillViewOptions = {}): Promise<SkillSummary[]>
 async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot>
 
 /**
+ * List all installations visible to a management view, including lower-priority copies.
+ * @param options - project directory, preset scope and cancellation signal.
+ * @returns provider summaries before same-name selection and discovery completeness.
+ */
+async inventory(options: SkillViewOptions = {}): Promise<SkillInventorySnapshot>
+
+/**
  * Load and validate the winning candidate, passing its opaque discovery locator back to the
  * provider. Cancellation is rechecked after selection, including cache hits, and raced against
  * loading so an uncooperative provider cannot hang the caller.
@@ -350,6 +389,47 @@ register(registration: UpstreamSkillsRegistration): UpstreamSkillsHandle
 ```
 
 Source: [`packages/connector/upstream-skills/src/index.ts`](../../packages/connector/upstream-skills/src/index.ts)
+
+<a id="skill-filesystem-events"></a>
+
+### `skill-filesystem/*` events
+
+<a id="skill-filesystemchanged--emit"></a>
+
+#### `skill-filesystem/changed` — emit
+
+A local skill installation was published or removed.
+
+```ts cordis-catalog
+/**
+ * A local skill installation was published or removed.
+ * @mode emit
+ * @param path - instruction path in a discovered root.
+ */
+'skill-filesystem/changed'(path: string): void
+```
+
+Source: [`packages/skill/skill-filesystem/src/index.ts`](../../packages/skill/skill-filesystem/src/index.ts)
+
+<a id="skill-manager-events"></a>
+
+### `skill-manager/*` events
+
+<a id="skill-managerchanged--emit"></a>
+
+#### `skill-manager/changed` — emit
+
+An owner installed or removed a skill on this host.
+
+```ts cordis-catalog
+/**
+ * An owner installed or removed a skill on this host.
+ * @mode emit
+ */
+'skill-manager/changed'(): void
+```
+
+Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/session-controller/src/types.ts)
 
 <a id="skills-events"></a>
 

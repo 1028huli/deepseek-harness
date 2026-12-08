@@ -25,6 +25,8 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
+Open **Skill management** in the sidebar to search installations by name, description, provider or path. Browse the installed preview or filter by source. Select a skill to read its full description and path. **Add** accepts a Markdown file or a folder containing `SKILL.md` and its assets. Select **Uninstall** in the details and confirm the displayed path to remove that copy. Plugin and custom-directory entries show their source. Open conversations refresh their slash suggestions after an installation changes. The list uses the skill’s localized title and description when available. Details show its original identifier, which also works in search and slash commands.
+
 Type `/` in the composer and pick a skill from the suggestions, or type `/name` directly; the sent message carries the literal text, and the host loads the skill the same way for a menu pick or a hand-typed token. A name shared with a host command still resolves to the command — adjudication claims the line client-side before it ever becomes a prompt.
 
 ### What the source offers

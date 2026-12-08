@@ -1,6 +1,12 @@
 ---
 name: dsh-trim-cot-leakage
 description: Use when auditing or fixing prose that reads like a leaked reasoning transcript — dead design-session citations such as (decision N), audit item codes, or §N of uncommitted drafts; change narration such as "used to", "no longer", "this cut"; stack or review vantage ("a later PR in this stack", "rejected in review"); reviewer-addressed justifications; control-flow narration; or hedged planning residue in comments, JSDoc, docs, or Agent Notes.
+metadata:
+  display:
+    title:
+      zh: 技术文稿去冗
+    description:
+      zh: 删去面向用户文稿中的内部讨论、草稿痕迹和推理过程，保留结论与依据。
 ---
 
 # Trimming Chain-of-Thought Leakage

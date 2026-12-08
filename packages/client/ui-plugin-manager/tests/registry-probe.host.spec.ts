@@ -5,10 +5,10 @@ import PluginRegistryProbe, { type Config } from '../src/index.ts'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
-async function mount(config: Partial<Config> = {}) {
+async function mount(config: Partial<Omit<Config, 'dedicatedNavigation'>> = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PluginRegistryProbe, PluginRegistryProbe.Config(config))
+  await ctx.plugin(PluginRegistryProbe, config)
   return { ctx, probe: ctx.pluginRegistryProbe }
 }
 

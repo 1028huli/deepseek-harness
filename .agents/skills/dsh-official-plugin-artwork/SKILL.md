@@ -1,6 +1,12 @@
 ---
 name: dsh-official-plugin-artwork
 description: Draw and review official DeepSeek Harness plugin icons and optional feature previews, including experimental plugins. Use for package artwork and PluginArtwork glyphs; covers official references and palettes, feature previews, package metadata gates, and designer review, and links the shared drawing rules that the `dsh-doc` skill ships. Not for toolbar or action icons.
+metadata:
+  display:
+    title:
+      zh: 官方插件图标与预览图
+    description:
+      zh: 制作和审查插件图标、配色与功能预览图，统一官方插件的视觉风格。
 ---
 
 # Official plugin artwork

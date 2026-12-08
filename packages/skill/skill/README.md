@@ -25,6 +25,8 @@ Use this package to give agents and users one catalog of reusable, task-specific
 <a id="use-this-package"></a>
 ## Use this package
 
+Management consumers call `inventory()` to inspect every candidate, including copies hidden by a higher-priority installation. It reports partial discovery alongside the available summaries. Each copy retains its own provider metadata for localized display.
+
 Mount the plugin to give a composition one skill registry. Skill sources (providers) and consumers (the model-facing catalog and loader, or your own code) all talk to `ctx.skills`; the registry merges everything any provider reports, so one lookup sees skills from every source.
 
 ### When to choose it

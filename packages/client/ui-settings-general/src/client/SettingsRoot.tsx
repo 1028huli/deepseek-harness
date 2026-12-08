@@ -45,6 +45,7 @@ type PanelProps = {
   rows: readonly SettingsSectionRow[]
   renderSlot: SettingsRootComponentProps['renderSlot']
   renderFactorySlot: SettingsRootComponentProps['renderFactorySlot']
+  initialAction: string | undefined
   activeId: string | undefined
   onSelect: (id: string) => void
   onClose: () => void
@@ -56,7 +57,7 @@ type PanelProps = {
  * document-level Escape (mounted only while open, so the listener lifetime is
  * the panel's).
  */
-function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect, onClose }: PanelProps) {
+function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, initialAction, onSelect, onClose }: PanelProps) {
   // Entries can unmount underneath the requested id, so the render-time
   // projection falls back to the first row when the id is gone.
   const active = rows.find(r => r.id === activeId)?.id ?? rows[0]?.id
@@ -107,7 +108,10 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, onSelect
           </button>
         </div>
         <div className={css.options}>
-          {active !== undefined && renderFactorySlot('settings.section.view', { id: active, close: onClose })}
+          {active !== undefined && renderFactorySlot('settings.section.view', {
+            id: active, close: onClose,
+            ...active === activeId && initialAction !== undefined ? { initialAction } : {},
+          })}
         </div>
       </div>
     </div>
@@ -125,7 +129,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
     useDesktopUpdate, openDesktopUpdate, useStore, actions, useShortcuts, useDocumentPortal,
   } = props
   const Portal = useDocumentPortal()
-  const { open, activeId } = useStore(state => state)
+  const { open, activeId, initialAction } = useStore(state => state)
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'settings.open'))
   const { close, openSection } = actions
   const [requestedOnboarding, setRequestedOnboarding] = useState<string | undefined>()
@@ -222,9 +226,9 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
     connectionIndicator = 'recovered'
   }
 
-  const openSettings = (sectionId?: string): void => {
+  const openSettings = (sectionId?: string, initialAction?: string): void => {
     if (sectionId === undefined) actions.open()
-    else actions.openSection(sectionId)
+    else actions.openSection(sectionId, initialAction)
   }
 
   return (
@@ -267,6 +271,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
             renderSlot={renderSlot}
             renderFactorySlot={renderFactorySlot}
             activeId={activeId}
+            initialAction={initialAction}
             onSelect={actions.select}
             onClose={close}
           />

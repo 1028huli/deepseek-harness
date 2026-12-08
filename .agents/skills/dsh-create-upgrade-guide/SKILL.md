@@ -1,6 +1,12 @@
 ---
 name: dsh-create-upgrade-guide
 description: Use when a deepseek-harness change breaks an externally perceptible surface (CLI, profiles, cordis.yml or settings keys, persisted user data, SDK or wire APIs, published package entry points), or when changing a surface that an unreleased upgrade guide already covers, to write or update docs/upgrade-guide/v<version>/<item>/guide.md.
+metadata:
+  display:
+    title:
+      zh: 版本升级指南编写
+    description:
+      zh: 为命令、配置、接口和数据格式的变更编写升级步骤。
 ---
 
 # DSH Create Upgrade Guide

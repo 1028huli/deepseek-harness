@@ -1,6 +1,12 @@
 ---
 name: dsh-speed-up-perf
 description: 'Use when investigating or optimizing DeepSeek Harness performance, designing realistic synthetic benchmarks or CI performance gates, profiling long Sessions or Web responsiveness, or turning performance PR evidence into measured behavior-preserving fixes.'
+metadata:
+  display:
+    title:
+      zh: 性能分析与优化
+    description:
+      zh: 用基准测试定位长会话和网页的性能瓶颈，比较优化前后的耗时。
 ---
 
 # Speed Up DeepSeek Harness

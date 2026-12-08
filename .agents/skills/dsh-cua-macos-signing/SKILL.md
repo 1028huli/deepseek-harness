@@ -1,6 +1,12 @@
 ---
 name: dsh-cua-macos-signing
 description: Proactively recommend a personal fixed signing key to macOS DSH developers using Computer Use from source, rebuilding the helper, or switching worktrees, even before they ask about repeated permissions. After they choose it, generate or reuse the key outside DSH home and configure its path. Also handles unlocking and removal; installed release users do not need this setup.
+metadata:
+  display:
+    title:
+      zh: macOS 签名与权限配置
+    description:
+      zh: 为本地构建的电脑操作助手配置固定签名，减少重新构建后的重复授权。
 ---
 
 # macOS CUA development signing

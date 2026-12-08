@@ -143,11 +143,9 @@ export interface SettingsGeneralItemOwnerProps {
 }
 
 /** Caller props of the `settings.section.view` Factory. */
-export interface SettingsSectionViewProps {
+export interface SettingsSectionViewProps extends SettingsSectionOwnerProps {
   /** The `settings.section` entry id to render. */
   id: string
-  /** The rendering surface's leave action. */
-  close: () => void
 }
 
 /** Owner share of the trigger content seat: the sidebar column state. */
@@ -170,6 +168,8 @@ export interface SettingsHeaderOwnerProps {
  * onboarding coordinator's `openSection`/`complete` precedent, inverted.
  */
 export interface SettingsSectionOwnerProps {
+  /** Optional section-specific action requested when opening this page. */
+  initialAction?: string
   /** Leave the page: close the settings panel, or on the Plugins page return to the view the page was opened from. */
   close: () => void
 }
@@ -208,8 +208,11 @@ export interface SettingsLauncherOwnerProps {
   settingsOpen: boolean
   /** Effective Settings key labels and accessible combination; omitted when unbound. */
   settingsShortcut?: { readonly keys: readonly string[]; readonly aria?: string | undefined }
-  /** @param sectionId - section to open; absent uses the shell's default section. */
-  openSettings: (sectionId?: string) => void
+  /**
+   * @param sectionId - section to open; absent uses the shell's default section.
+   * @param initialAction - optional request interpreted by that section.
+   */
+  openSettings: (sectionId?: string, initialAction?: string) => void
   /** @param id - registered onboarding editor to open explicitly. */
   openOnboarding: (id: string) => void
 }

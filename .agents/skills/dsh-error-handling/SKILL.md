@@ -1,6 +1,12 @@
 ---
 name: dsh-error-handling
 description: Apply error-handling principles when designing or reviewing failures, error classes and codes, tool failures, recovery, retries, background tasks, and user-visible error reports.
+metadata:
+  display:
+    title:
+      zh: 错误处理与恢复
+    description:
+      zh: 设计错误提示、重试和恢复流程，让用户知道发生了什么、接下来怎么做。
 ---
 
 # DeepSeek Harness Error Handling

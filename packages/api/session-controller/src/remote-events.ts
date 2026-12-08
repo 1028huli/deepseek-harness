@@ -1,6 +1,7 @@
 /** Session Controller events available to a Remote Event assembly. */
 type SessionControllerRemoteEvent =
   | 'api-session/activity'
+  | 'skill-manager/changed'
   | 'api-session/added'
   | 'api-session/error'
   | 'api-session/removed'

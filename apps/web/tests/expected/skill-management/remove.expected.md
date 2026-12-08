@@ -1,0 +1,8 @@
+- dialog "Uninstall":
+  - heading "Uninstall" [level=2]
+  - button "Cancel"
+  - paragraph: Remove this installation and its files?
+  - strong: inventory-example
+  - paragraph: {{cwd}}/.dsh-home/skills/inventory-example/SKILL.md
+  - button "Cancel"
+  - button "Uninstall"

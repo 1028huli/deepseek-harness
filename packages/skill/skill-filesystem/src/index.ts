@@ -140,6 +140,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.effect(function* () {
     yield async () => { await provider.dispose() }
   }, 'skill-filesystem watcher')
+  ctx.on('skill-filesystem/changed', (path) => { provider.observeHostMutation(path) })
   ctx.on('fs/observed', (target, _observation, actor) => {
     if (mutationToolName(actor) === undefined) return
     provider.observeHostMutation(target.displayPath)
@@ -815,6 +816,11 @@ async function parseSkillFile(path: string, ctx: Context, signal?: AbortSignal, 
   if (raw === undefined) {
     return undefined
   }
+  return parseSkillDocument(raw, ctx)
+}
+
+function parseSkillDocument(raw: SkillText, ctx: Context): ParsedSkill | undefined {
+  const path = raw.path
   let parsed
   try {
     parsed = parseFrontmatter(raw.content)
@@ -1062,3 +1068,55 @@ function optionalMetadata(data: Record<string, unknown>): { metadata?: Record<st
 function errorMessage(error: unknown): string {
   return String(error)
 }
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * A local skill installation was published or removed.
+     * @mode emit
+     * @param path - instruction path in a discovered root.
+     */
+    'skill-filesystem/changed'(path: string): void
+  }
+}
+
+/**
+ * Validate uploaded instructions with the filesystem provider's discovery rules.
+ * @param ctx - host diagnostics for malformed frontmatter.
+ * @param content - UTF-8 instruction document.
+ * @returns the declared skill name, or undefined for an invalid document.
+ */
+export function uploadedSkillName(ctx: Context, content: string): string | undefined {
+  return parseSkillDocument({ path: 'SKILL.md', content }, ctx)?.name
+}
+
+/**
+ * Resolve the local skill roots where the owner can remove installations.
+ * @param directories - registered workspace directories and the default working directory.
+ * @returns absolute roots mapped to their filesystem source.
+ */
+export async function localSkillRoots(directories: readonly string[]): Promise<Map<string, SkillSource>> {
+  const roots = new Map<string, SkillSource>([
+    [join(resolveDshHome(), 'skills'), 'user-dsh'],
+    [join(resolveAgentsHome(), 'skills'), 'user-agents'],
+  ])
+  for (const cwd of directories) {
+    const project = await findProjectRoot(cwd, undefined)
+    roots.set(join(project, '.dsh', 'skills'), 'project-dsh')
+    roots.set(join(project, '.agents', 'skills'), 'project-agents')
+  }
+  return roots
+}
+
+/**
+ * Read declared names from the local installation root, including flat files with other filenames.
+ * @param ctx - diagnostics for unreadable skill definitions.
+ * @param path - host-local user skill root.
+ * @returns declared names used to check for conflicting installations.
+ */
+export async function listPersonalSkillNames(ctx: Context, path: string): Promise<string[]> {
+  const root = { path, source: 'user-dsh', rank: USER_DSH_RANK, skipSystem: true, trustedHost: true }
+  return (await discoverRoot(root, ctx, 'filesystem')).map(skill => skill.name)
+}
+
+export { installSkillDirectory, removeLocalSkill, removableSkillEntry } from './manage.ts'

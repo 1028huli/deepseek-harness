@@ -27,6 +27,7 @@
     "src/media-references.ts",
     "src/archived-session-gate.ts",
     "src/skill-catalog.ts",
+    "src/skill-manager.ts",
     "src/continuation.ts"
   ],
   "references": [
@@ -101,6 +102,9 @@
     },
     {
       "path": "../../session-query/session-query"
+    },
+    {
+      "path": "../../skill/skill-filesystem"
     },
     {
       "path": "../../skill/skill"

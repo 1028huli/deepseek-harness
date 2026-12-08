@@ -38,6 +38,7 @@
     "@deepseek-ai/cordis": "workspace:~"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-atomic-write": "workspace:*",
     "chokidar": "5.0.0",
     "@deepseek-ai/schemastery": "workspace:~",
     "yaml": "^2.4.2"

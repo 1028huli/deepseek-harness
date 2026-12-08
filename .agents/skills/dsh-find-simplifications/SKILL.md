@@ -1,6 +1,12 @@
 ---
 name: dsh-find-simplifications
 description: Find evidence-backed simplifications in DeepSeek Harness code, APIs, configuration, tests, and prose; write or consolidate proposals, identify small inline cleanups, or assess simplifications from another branch. Use for removing dead, duplicated, speculative, or unnecessarily maintained behavior and infrastructure.
+metadata:
+  display:
+    title:
+      zh: 代码与配置精简
+    description:
+      zh: 找出代码、接口、配置和测试中的重复或闲置部分，提出精简方案。
 ---
 
 # Finding DeepSeek Harness Simplifications

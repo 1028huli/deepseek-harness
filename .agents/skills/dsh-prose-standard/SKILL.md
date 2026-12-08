@@ -1,6 +1,12 @@
 ---
 name: dsh-prose-standard
 description: Use when writing, reviewing, restoring, trimming, or auditing prose in the deepseek-harness repo, including deciding where documentation or comments are required across Markdown, JSDoc, code and test comments, prompts, descriptions, diagnostics, and CLI or UI strings.
+metadata:
+  display:
+    title:
+      zh: 技术文案审校
+    description:
+      zh: 审校界面文字、代码注释和技术文档，统一术语并删去重复解释。
 ---
 
 # DeepSeek Harness Prose Standard

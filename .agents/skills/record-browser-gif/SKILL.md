@@ -1,6 +1,12 @@
 ---
 name: record-browser-gif
 description: Record browser or Web UI interaction demos as optimized GIFs using the available browser-control workflow, optional Playwright Videos for higher capture frame rates, and deterministic encoding, then attach the GIF to a pull request with `gh --attach`; publication requires gh v2.99.0 or later, and a GIF over 5 MiB is split into parts. Use when asked to make, record, or generate a GIF that demonstrates a browser workflow, and for every pull request that changes product-user-visible GUI behavior, which MUST include a GIF recorded from the pull request's real server and model flow.
+metadata:
+  display:
+    title:
+      zh: 浏览器操作录屏
+    description:
+      zh: 录制网页操作并导出 GIF 动图，用于演示功能和复现交互。
 ---
 
 # Record Browser GIF

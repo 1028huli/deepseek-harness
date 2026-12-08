@@ -1,6 +1,12 @@
 ---
 name: dsh-responsive-ui
 description: Use when designing, implementing, or reviewing responsive client layouts, mobile and touch detection, text truncation, title wrapping, icon-only controls, mobile hover, tooltips and keyboard behavior, and focus during width changes in DeepSeek Harness.
+metadata:
+  display:
+    title:
+      zh: 响应式界面适配
+    description:
+      zh: 检查窄屏布局、触控操作、文字截断和键盘焦点，让不同屏幕上的功能都可用。
 ---
 
 # Responsive client UI

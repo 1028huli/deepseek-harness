@@ -8,6 +8,10 @@
     "src"
   ],
   "references": [
+    { "path": "../resources" },
+    { "path": "../ui-sidebar" },
+    { "path": "../ui-layout" },
+    { "path": "../../api/remote-access/tsconfig.client.json" },
     {
       "path": "../../util/text-search"
     },

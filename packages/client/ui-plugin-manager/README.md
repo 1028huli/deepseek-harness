@@ -13,6 +13,8 @@ Desktop product events use the optional [product analytics service](../product-a
 
 Use the **Plugins** entry in the Web sidebar to manage the profile's installed bundles and the official bundles the installation ships switched off. Switch bundles and their rows on and off, install a bundle after the Host has read what the spec names, watch pnpm's output, stop a run, and enable what it added. Uninstalling asks for confirmation. A plugin that registers a configuration page is edited here, on its own page; **Settings → Plugins** opens this page.
 
+A profile can set `ui-plugin-manager.config.dedicatedNavigation` to show Plugin management in the sidebar and omit its Settings shortcut.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)

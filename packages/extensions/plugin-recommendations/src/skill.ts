@@ -79,6 +79,7 @@ function skillDescription(bundles: readonly BundleInfo[]): string {
 export function registerOfficialPluginsSkill(ctx: Context): void {
   const candidate: SkillCandidate = {
     name: 'official-plugins',
+    metadata: { display: { title: { zh: '官方插件查找与推荐' }, description: { zh: '按任务查找工作台支持的官方插件，了解可用功能以及如何启用。' } } },
     // Every lookup lists the entry its own listing composes; this one is that of a profile without any connector.
     description: skillDescription([]),
     invocation: { modelInvocable: true, userInvocable: false },

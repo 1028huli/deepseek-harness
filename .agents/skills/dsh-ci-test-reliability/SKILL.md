@@ -1,6 +1,12 @@
 ---
 name: dsh-ci-test-reliability
 description: Design, review, and diagnose DeepSeek Harness tests and fixtures that can fail nondeterministically under CI concurrency, shared host resources, clocks, process-global state, subprocesses, network listeners, or asynchronous teardown. Use when adding or changing tests with those risks, investigating flaky CI, or reviewing test isolation; use dsh-pre-push-checks separately to select outgoing commands.
+metadata:
+  display:
+    title:
+      zh: 自动化测试稳定性排查
+    description:
+      zh: 排查并发、时钟、子进程和共享资源引起的偶发测试失败。
 ---
 
 # Reliable DSH CI tests

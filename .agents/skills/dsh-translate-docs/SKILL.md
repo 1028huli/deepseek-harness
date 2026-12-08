@@ -3,6 +3,12 @@ name: dsh-translate-docs
 description: Manually run the extended DeepSeek Harness bilingual-document workflow, including generated briefings, delegated prose translation, whole-document translation, and scoped pairing verification.
 disable-model-invocation: true
 user-invocable: true
+metadata:
+  display:
+    title:
+      zh: 中英文文档翻译
+    description:
+      zh: 翻译整篇项目文档，并核对中英文版本的结构、术语和内容。
 ---
 
 # Translating DeepSeek-Harness docs
