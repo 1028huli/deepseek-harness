@@ -1,0 +1,81 @@
+export const mailLabels={collected:'待发信',sent:'已发信',replied:'已回复',reply_pending:'回复待确认',auto_reply:'自动回复'}
+export const deliveryLabels={sent:'已发信',failed:'发送失败',bounced:'退信',read:'已读'}
+
+/** Report a confirmed delivery or engagement state for one message. */
+export function mailDeliveryStatus(dispatchStatus,{bounced=false,opened=false}={}){
+  if(bounced)return 'bounced'
+  if(dispatchStatus==='failed')return 'failed'
+  if(dispatchStatus==='sent')return opened?'read':'sent'
+  return null
+}
+
+/** Display the latest outcome while keeping reply and sales states independent. */
+export function customerDeliveryStatus(row){
+  if(row.mailDelivery)return row.mailDelivery.status==='bounced'?'failed':row.mailDelivery.status
+  if(failed(row) || row.marketingStatus==='bounced_hard')return 'failed'
+  return row.mailStatus==='sent'?'sent':null
+}
+
+export const progressLabels={
+  sending:'Geeksend 发送中',
+  pending:'待发送',waiting:'等待下次跟进',retrying:'等待重试',completed:'任务已结束',
+  manual_takeover:'人工接管',replied:'已收到回复',auto_reply:'自动回复',no_current_demand:'暂时没需求',
+  send_failed:'发送失败',send_uncertain:'发送结果待核对',bounced_hard:'硬退信',unsubscribed:'已退订',unsuitable:'已停止',complained:'已投诉'
+}
+
+export const scopeStatuses={
+  collected:[['all','全部'],['unsent','待发信'],['queued','已加入任务'],['sent','已发信'],['read','已读'],['replied','已回复'],
+    ['send_failed','发送失败'],['send_uncertain','发送结果待核对'],['address_error','地址错误']],
+  public:[['all','全部'],['unsent','待发信'],['queued','已加入任务'],['awaiting','已发信待回复'],['read','已读'],['replied','已回复'],
+    ['waiting','等待下次跟进'],['completed','任务已结束'],['reply_pending','回复待确认'],['auto_reply','自动回复'],['no_current_demand','暂时没需求'],
+    ['send_failed','发送失败'],['send_uncertain','发送结果待核对'],['unsuitable','不合适']],
+  mine:[['all','全部销售阶段'],['talking','沟通中'],['negotiating','成交中'],['regular','熟客'],['unsuitable','不合适']]
+}
+
+const addressError=row=>row.marketingStatus==='send_failed' && /^地址无效(?:[，,]|$)/u.test(row.marketingError || '')
+const failed=row=>row.marketingStatus==='send_failed' && !addressError(row)
+const uncertain=row=>row.marketingStatus==='send_uncertain'
+const waitingTime=row=>row.marketingError?.startsWith('发送时间：')
+
+export function progressLabel(row){
+  if(row.marketingError?.startsWith('邮箱验证：'))return row.marketingError.slice('邮箱验证：'.length)
+  if(waitingTime(row))return row.marketingError.slice('发送时间：'.length)
+  if(addressError(row))return '地址错误'
+  return progressLabels[row.marketingStatus] || (row.queued?'已加入任务':'')
+}
+
+export function matchesStatus(row,status){
+  switch(status){
+    case '': case 'all': return true
+    case 'unsent': return row.mailStatus==='collected' && !row.queued && !customerDeliveryStatus(row) && !uncertain(row) && !addressError(row)
+    case 'queued': return Boolean(row.queued)
+    case 'sent': case 'read': return customerDeliveryStatus(row)===status
+    case 'awaiting': return row.mailStatus==='sent' && ['sent','read'].includes(customerDeliveryStatus(row))
+    case 'replied': return row.mailStatus==='replied'
+    case 'reply_pending': case 'auto_reply': return row.mailStatus===status
+    case 'manual': return Boolean(row.manualSent || row.registered)
+    case 'taskSent': return Boolean(row.taskSent)
+    case 'address_error': return addressError(row)
+    case 'send_failed': return customerDeliveryStatus(row)==='failed'
+    case 'send_uncertain': return uncertain(row)
+    case 'waiting': return row.marketingStatus==='waiting' && !waitingTime(row)
+    case 'talking': case 'negotiating': case 'regular': case 'unsuitable': return row.salesStage===status
+    default: return row.marketingStatus===status
+  }
+}
+
+export function matchesCustomerFilters(row,scope,status,grade){
+  if(!matchesStatus(row,status))return false
+  if(scope!=='mine')return true
+  if(!grade)return true
+  return grade==='unrated' ? row.salesStage==='regular' && !row.grade : row.grade===grade
+}
+
+export function scopeStatistics(scope,rows){
+  const definitions={
+    collected:[['待发信',['unsent']],['已加入任务',['queued']],['已发信',['sent','read']],['失败/待核对',['address_error','send_failed','send_uncertain']]],
+    public:[['已发信待回复',['awaiting']],['自动回复',['auto_reply']],['回复待确认',['reply_pending']],['任务已结束',['completed']]],
+    mine:[['沟通中',['talking']],['成交中',['negotiating']],['熟客',['regular']]]
+  }
+  return definitions[scope].map(([label,statuses])=>[label,rows.filter(row=>statuses.some(status=>matchesStatus(row,status))).length])
+}

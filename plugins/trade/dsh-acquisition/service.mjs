@@ -25,10 +25,24 @@ export function localService(home, config, pool) {
       await pool.query('SELECT 1')
     }
     for (const statement of readFileSync(new URL('./schema.sql',import.meta.url),'utf8').split(';').filter(sql => sql.trim())) await pool.query(statement)
+    const [gradeChecks]=await pool.execute(
+      "SELECT tc.CONSTRAINT_NAME, cc.CHECK_CLAUSE FROM information_schema.TABLE_CONSTRAINTS tc JOIN information_schema.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA=tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME=tc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA=DATABASE() AND tc.TABLE_NAME='customer_followup' AND tc.CONSTRAINT_TYPE='CHECK'"
+    )
+    for(const check of gradeChecks){
+      const clause=check.CHECK_CLAUSE.toLowerCase().replaceAll(String.fromCharCode(92),'').replace(/_utf8mb4|[()`\s]/g,'')
+      if(clause==="gradeisnullorstage='regular'"){
+        await pool.query('ALTER TABLE customer_followup DROP CHECK ??',[check.CONSTRAINT_NAME])
+      }
+    }
+    const [recipientColumn]=await pool.execute("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='customer_followup' AND COLUMN_NAME='recipient_email'")
+    if(!recipientColumn.length)await pool.query('ALTER TABLE customer_followup ADD COLUMN recipient_email VARCHAR(254) NULL AFTER grade')
+    await pool.query("ALTER TABLE dsh_followup_events MODIFY kind ENUM('note','manual','stage','recipient','grade') NOT NULL")
     if (closed) throw Error('插件已卸载')
     worker = fork(new URL('./worker.mjs', import.meta.url), [], { cwd: runtime,
       execArgv:['--import', require.resolve('tsx/esm')], stdio:['ignore','inherit','inherit','ipc'],
-      env: {PATH:process.env.PATH, HOME:homedir(), ACQUISITION_HOME:home, ACQUISITION_GATE:key} })
+      env: {PATH:process.env.PATH, HOME:homedir(), ACQUISITION_HOME:home, ACQUISITION_GATE:key,
+        GEEKSEND_CLIENT_ID:process.env.GEEKSEND_CLIENT_ID || '',
+        GEEKSEND_CLIENT_SECRET:process.env.GEEKSEND_CLIENT_SECRET || ''} })
     const child = worker
     await new Promise((resolve,reject) => {
       const timer=setTimeout(() => { child.kill(); reject(Error('获客服务启动超时')) },45000)

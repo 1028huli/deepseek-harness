@@ -3,6 +3,9 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { geeksendCredentials, geeksendClient } from '../dsh-acquisition/email-verification.mjs'
+import { configureGeeksendSending } from '../dsh-acquisition/geeksend-sending.mjs'
+import { registerGeeksendMailRoutes } from './geeksend-routes.mjs'
 
 const runtime = fileURLToPath(new URL('./runtime/', import.meta.url))
 const require = createRequire(new URL('./runtime/backend/package.json', import.meta.url))
@@ -12,9 +15,10 @@ Object.assign(process.env, config.env)
 process.env.DSH_TRADE_PRIVATE_DIR = join(home, 'private')
 const key = process.env.ACQUISITION_GATE
 delete process.env.ACQUISITION_GATE
-const { app, startServer } = await import('./runtime/backend/src/server-core.ts')
+const { app, startServer, asyncRoute, recordOutboundEmailLog } = await import('./runtime/backend/src/server-core.ts')
 const { signToken, publicUser, requireAuth } = await import('./runtime/backend/src/auth.ts')
 const { getStore } = await import('./runtime/backend/src/store.ts')
+const { getSenderMailboxRepository } = await import('./runtime/backend/src/sender-mailbox.ts')
 const surface = require('express')()
 surface.use((req, res, next) => {
   if (req.headers.host !== '127.0.0.1:' + config.env.PORT) return res.sendStatus(403)
@@ -28,6 +32,29 @@ surface.use((req, res, next) => {
 surface.use(app)
 app.listen = surface.listen.bind(surface)
 const drafts = require('mysql2/promise').createPool({uri: config.env.DATABASE_URL, connectionLimit: 2})
+let acquisition
+try { acquisition=JSON.parse(readFileSync(join(home,'../../acquisition/service/config.json'),'utf8')) }
+catch(error) { console.warn('[mail-center] Geeksend configuration unavailable:',error.code || error.name) }
+const geeksendConfig=geeksendCredentials(acquisition?.env || {},process.env)
+delete process.env.GEEKSEND_CLIENT_ID
+delete process.env.GEEKSEND_CLIENT_SECRET
+let startGeeksend
+if(acquisition?.env?.DATABASE_URL){
+  const geeksendPool=require('mysql2/promise').createPool({uri:acquisition.env.DATABASE_URL,timezone:'Z',connectionLimit:2})
+  try{
+    const geeksend=await configureGeeksendSending(geeksendPool,geeksendConfig?geeksendClient(geeksendConfig):null)
+    startGeeksend=registerGeeksendMailRoutes(app,{
+      requireAuth,asyncRoute,store:getStore,mailboxes:getSenderMailboxRepository,gateway:geeksend,recordOutboundEmailLog
+    })
+  }catch(error){
+    await geeksendPool.end()
+    console.warn('[mail-center] Geeksend storage unavailable:',error.code || error.name)
+  }
+}
+if(!startGeeksend){
+  app.get('/api/mail-center/geeksend/accounts',requireAuth,(_req,res)=>res.json({configured:false,mailboxes:[],accounts:[]}))
+  app.get('/api/mail-center/geeksend/results',requireAuth,(_req,res)=>res.json({sends:[]}))
+}
 await drafts.query(`CREATE TABLE IF NOT EXISTS dsh_mail_drafts (
   owner_id VARCHAR(64) NOT NULL, draft_key VARCHAR(200) NOT NULL,
   content MEDIUMTEXT NOT NULL, PRIMARY KEY(owner_id, draft_key)) ENGINE=InnoDB`)
@@ -60,4 +87,9 @@ app.use((err, req, res, next) => {
 })
 process.on('disconnect', () => process.kill(process.pid,'SIGTERM'))
 await startServer()
+if(startGeeksend){
+  const stopGeeksend=startGeeksend(config.team)
+  process.once('SIGTERM',stopGeeksend)
+  process.once('SIGINT',stopGeeksend)
+}
 process.send?.({ready:true})

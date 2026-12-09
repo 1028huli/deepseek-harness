@@ -8,7 +8,7 @@ const mysql=createRequire(new URL('./runtime/package.json',import.meta.url))('my
 
 export const inject = ['webServer']
 const prefix = '/local-mail-center'
-const files=new Map(['mount.js','dist/features.js','dist/views.html','dist/views.css'].map(file=>[prefix+'/'+file.split('/').pop(),new URL(file,import.meta.url)]))
+const files=new Map(['mount.js','geeksend-ui.js','geeksend.css','dist/features.js','dist/views.html','dist/views.css'].map(file=>[prefix+'/'+file.split('/').pop(),new URL(file,import.meta.url)]))
 const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.woff2':'font/woff2'}
 const api=/^\/api\/(?:auth\/me|iam\/capabilities|mail-center|email-return-flow|sender-mailboxes|profile|email-tracking|outbound-emails|outreach-journey|outreach-plans|prospect-outreach-batches|development-email|company-profile|customers|leads|ai-background-research|tools\/website-opportunities|ai-engine)(?:\/|$)/
 const error = (status,message) => Object.assign(new Error(message),{status})

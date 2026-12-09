@@ -11,6 +11,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGINS = ('dsh-mail-center', 'dsh-acquisition')
 
 
+def apply_runtime_patch(runtime, patch):
+    command = ['patch', '--batch', '--fuzz=0', '-p1', '-i', str(patch)]
+    forward = subprocess.run([*command, '--forward', '--dry-run'], cwd=runtime, capture_output=True)
+    if forward.returncode == 0:
+        subprocess.run([*command, '--forward'], cwd=runtime, check=True)
+        return
+    reverse = subprocess.run([*command, '--reverse', '--dry-run'], cwd=runtime, capture_output=True)
+    if reverse.returncode != 0:
+        raise RuntimeError(f'{patch.name} does not match {runtime}:\n{forward.stdout.decode(errors="replace")}')
+
+
 def prepare():
     os.environ.setdefault('PUPPETEER_SKIP_DOWNLOAD', 'true')
     archive = ROOT / 'runtime-source.tar.gz'
@@ -38,6 +49,20 @@ def prepare():
                 staging.rename(runtime)
         if not marker.is_file() or marker.read_text() != digest:
             raise RuntimeError(f'Back up and move {runtime} before extracting the updated sources.')
+        patch = plugin / 'runtime.patch'
+        if patch.is_file():
+            apply_runtime_patch(runtime, patch)
+        # Tracked plugin-specific overrides survive runtime regeneration and take
+        # precedence over the shared source archive for owned plugin features.
+        overrides = plugin / 'backend'
+        if overrides.is_dir():
+            for source in overrides.rglob('*'):
+                if not source.is_file():
+                    continue
+                relative = source.relative_to(overrides)
+                target = runtime / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
         npm = ['ci', '--include=dev', '--no-audit', '--no-fund', '--prefer-offline']
         if (plugin / 'package-lock.json').exists():
             subprocess.run(['npm', '--prefix', str(plugin), *npm], cwd=plugin, check=True)

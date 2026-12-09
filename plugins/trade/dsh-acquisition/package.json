@@ -20,13 +20,29 @@
     "dist",
     "runtime",
     "README.md",
+    "README.zh.md",
     "schema.sql",
     "pipeline.mjs",
     "panel.html",
     "panel.css",
     "panel.js",
+    "customer-status.mjs",
+    "email-verification.mjs",
+    "geeksend-sending.mjs",
+    "geeksend-webhook.mjs",
+    "marketing-email-format.mjs",
+    "marketing-task-status.mjs",
+    "marketing-execution.mjs",
+    "public-replies.mjs",
+    "reply-judgment.mjs",
+    "reply-judgment-skill.md",
+    "marketing-drafts.mjs",
+    "business-hours.mjs",
+    "business-hours-skill.md",
+    "backend",
+    "runtime.patch",
     "records.js",
-    "pipeline.test.mjs"
+    "*.test.mjs"
   ],
   "dsh": {
     "bundle": {
@@ -46,6 +62,6 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test pipeline.test.mjs"
+    "test": "node --test *.test.mjs"
   }
 }

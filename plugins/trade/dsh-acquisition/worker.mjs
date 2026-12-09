@@ -3,12 +3,19 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import mysql from 'mysql2/promise'
+import { geeksendClient, geeksendCredentials, startEmailVerification } from './email-verification.mjs'
+import { configureGeeksendSending } from './geeksend-sending.mjs'
+import { readMailCenterReplies } from './public-replies.mjs'
 
 const runtime = fileURLToPath(new URL('./runtime/', import.meta.url))
 const require = createRequire(new URL('./runtime/backend/package.json', import.meta.url))
 const home = process.env.ACQUISITION_HOME
 const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'))
+const verificationCredentials = geeksendCredentials(config.env,process.env)
 Object.assign(process.env, config.env, { MAIL_CENTER_SYNC: 'false' })
+delete process.env.GEEKSEND_CLIENT_ID
+delete process.env.GEEKSEND_CLIENT_SECRET
 process.env.DSH_TRADE_PRIVATE_DIR = join(home, 'private')
 const key = process.env.ACQUISITION_GATE
 delete process.env.ACQUISITION_GATE
@@ -28,11 +35,19 @@ surface.use((req, res, next) => {
 })
 surface.use(app)
 app.listen = surface.listen.bind(surface)
+const verificationPool = mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:4})
+const geeksend=verificationCredentials ? geeksendClient(verificationCredentials) : null
+await configureGeeksendSending(verificationPool,geeksend).catch(error=>{
+  console.warn('[acquisition] Geeksend sending storage unavailable:',error.code || error.name)
+})
 for (const [file, register] of Object.entries({
   auth:'Auth', iam:'Iam', workspace:'Workspace', mail:'Mail', outreach:'Outreach', customers:'Customers',
   leads:'Leads', 'ai-engine':'AiEngine', system:'System', tools:'Tools', 'prospect-list':'ProspectList',
   prospecting:'Prospecting', 'lead-finder':'LeadFinder', organizations:'Organizations', agent:'Agent',
+  'marketing':'Marketing',
 })) (await import('./runtime/backend/src/routes/' + file + '.ts'))['register' + register + 'Routes'](app)
+const { startMarketingRunner } = await import('./runtime/backend/src/routes/marketing.ts');
+startMarketingRunner(()=>readMailCenterReplies(verificationPool,config.team));
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err)
   res.status(err.name === 'ZodError' ? 400 : err.status || 500).json({ message: err.message, code: err.code })
@@ -52,5 +67,8 @@ process.on('SIGTERM', stopRunner)
 process.on('SIGINT', stopRunner)
 process.on('disconnect', () => { stopRunner(); process.kill(process.pid,'SIGTERM') })
 await startServer()
+const stopVerification = startEmailVerification(verificationPool,config.team,geeksend)
+process.once('SIGTERM',stopVerification)
+process.once('SIGINT',stopVerification)
 if(config.runnerEnabled!==false)startRunner()
 process.send?.({ ready: true })

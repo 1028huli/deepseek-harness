@@ -1,4 +1,5 @@
 import { createFeatures } from './features.js'
+import { mountGeeksend } from './geeksend-ui.js'
 
 const prefix = '/local-mail-center'
 let instance
@@ -54,9 +55,9 @@ function featureEnvironment(root) {
   function scopedFetch(input, init={}) {
     const request = new Request(input,init)
     const url = route(request.url)
-    const mapped = new Request(url,request)
-    if(new URL(url,location.href).pathname.startsWith(prefix+'/api/')) mapped.headers.set('X-Acquisition-Edit','1')
-    return window.fetch(mapped)
+    const headers = new Headers(request.headers)
+    if(new URL(url,location.href).pathname.startsWith(prefix+'/api/')) headers.set('X-Acquisition-Edit','1')
+    return window.fetch(url, { ...init, headers })
   }
   class ScopedEvents extends EventSource { constructor(url,options){super(route(url),options)} }
   const local=scopedStorage(localStorage), session=scopedStorage(sessionStorage)
@@ -74,9 +75,10 @@ async function initialize() {
   const node=document.createElement('section')
   node.style.cssText='width:100%;height:100%;min-height:0;overflow:auto;position:relative;contain:layout paint;flex:1'
   const root=node.attachShadow({mode:'open'})
-  root.innerHTML='<link rel="stylesheet" href="'+prefix+'/views.css">'+views
+  root.innerHTML='<link rel="stylesheet" href="'+prefix+'/views.css"><link rel="stylesheet" href="'+prefix+'/geeksend.css">'+views
   const features=createFeatures(featureEnvironment(root))
   await features.initializeMail()
+  mountGeeksend(root)
   return {node,onLeave(){}}
 
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {project} from './pipeline.mjs'
+import {project,readPipeline} from './pipeline.mjs'
 
 const candidate={id:'one',company:'Test',contact_info:'one@example.test'}
 const at='2026-11-25T09:00:00.000Z'
@@ -15,7 +15,7 @@ test('草稿、排队、成功发信、销售跟进依次区分',()=>{
  for(const status of ['uncertain','failed','sending'])assert.equal(state([task],[{...log,dispatch_status:status}]).stage,'queued')
  assert.equal(state([],[{...log,dispatch_status:'sent'}]).taskSent,at)
  const manual={source:'mail-center',recipient:'Person <one@example.test>',sent_at:at,dispatch_status:'sent'}
- assert.equal(state([],[manual]).stage,'talking')
+ assert.equal(state([],[manual]).stage,'sent')
  assert.equal(state([],[manual]).manualSent,at)
  assert.equal(state([task],[manual],[{candidate_id:'one',stage:'unsuitable'}]).stage,'unsuitable')
  assert.equal(state([],[manual],[{candidate_id:'one',stage:'regular',grade:'S'}]).grade,'S')
@@ -27,7 +27,7 @@ test('自动流待发、跨库发信任务与共享地址',()=>{
  const ambiguous=project([candidate,{...candidate,id:'two'}],[],[{recipient:'one@example.test',sent_at:at}],[])
  assert.ok(ambiguous.every(r=>!r.sent))
  const finished={active:0,items_json:[{candidateId:'one',status:'failed',steps:[{status:'sent',sentAt:at}]}]}
- assert.equal(project([candidate],[finished],[],[])[0].stage,'talking')
+ assert.equal(project([candidate],[finished],[],[])[0].stage,'sent')
 })
 
 test('投递成功与客户回复分别筛选，归属变化不重置已建档客户的评级',()=>{
@@ -35,7 +35,7 @@ test('投递成功与客户回复分别筛选，归属变化不重置已建档�
  const mail={sameSource:1,recipient:'one@example.test',sent_at:at,subject:'样品'}
  const [waiting]=project([customer],[],[mail],[])
  assert.equal(waiting.replied,null)
- assert.equal(waiting.stage,'talking')
+ assert.equal(waiting.stage,'sent')
  const [replied]=project([customer],[],[{...mail,replied_at:at}],[
    {candidate_id:'customer:profile-1',stage:'regular',grade:'S',revision:2}
  ])
@@ -43,4 +43,59 @@ test('投递成功与客户回复分别筛选，归属变化不重置已建档�
  assert.equal(replied.poolStatus,'public')
  assert.equal(replied.grade,'S')
  assert.deepEqual(replied.mailHistory.map(e=>e.kind),['mail','reply'])
+})
+
+test('跟进状态使用最近一封有结果的邮件，晚到的旧邮件打开信号不覆盖新结果',()=>{
+ const log={sameSource:1,entity_type:'candidate',entity_id:'one',sent_at:at,dispatch_status:'sent'}
+ const later='2026-11-25T10:00:00.000Z'
+ const state=(...logs)=>project([candidate],[],logs,[])[0].mailDelivery
+ assert.equal(state(log).status,'sent')
+ assert.equal(state({...log,open_count:1}).status,'read')
+ assert.equal(state({...log,bounced_at:later,open_count:1}).status,'bounced')
+ assert.deepEqual(state({...log,open_count:2},{...log,sent_at:later,dispatch_status:'failed'}),{at:later,status:'failed'})
+ assert.equal(state(log,{...log,sent_at:later,dispatch_status:'pending'}).status,'sent')
+})
+
+test('人工销售阶段、实际发送及最新营销结果独立显示',async()=>{
+ const profile={id:'profile-1',company:'Test',owner_id:'owner',pool_status:'owned',stage:'成交中'}
+ const old={id:'old',entity_id:'one',status:'unsuitable'}
+ const recent={id:'new',entity_id:'customer:profile-1',status:'send_failed',last_error:'后续发送失败'}
+ const pool={async execute(sql) {
+   if(sql.includes('FROM website_opportunities c')) return [[{...candidate,customer_id:profile.id}]]
+   if(sql.includes('FROM customers c LEFT JOIN')) return [[profile]]
+   if(sql.includes('FROM outbound_email_logs l')) return [[{sameSource:1,entity_type:'prospect_candidate',entity_id:'one',sent_at:at,dispatch_status:'sent'}]]
+   if(sql.includes('FROM information_schema.tables')) return [[{available:0}]]
+   if(sql.includes('FROM marketing_enrollments e')) {
+     assert.match(sql,/ORDER BY e.updated_at DESC/)
+     return [[recent,old]]
+   }
+   return [[]]
+ }}
+ const [row]=await readPipeline(pool,'owner','team')
+ assert.equal(row.poolStatus,'owned')
+ assert.equal(row.mailStatus,'sent')
+ assert.equal(row.marketingStatus,'send_failed')
+ assert.equal(row.salesStage,'negotiating')
+ assert.equal(row.marketingError,'后续发送失败')
+})
+
+test('公海池待确认入口指向该客户的具体回信记录', async () => {
+ const profile={id:'profile-1',company:'Test',pool_status:'public',stage:'待回复'}
+ const pending={id:'reply-to-review',config_id:'outreach',entity_id:'two',status:'reply_pending'}
+ const pool={async execute(sql) {
+   if(sql.includes('FROM website_opportunities c')) return [[
+     {...candidate,customer_id:profile.id}, {...candidate,id:'two',customer_id:profile.id}
+   ]]
+   if(sql.includes('FROM customers c LEFT JOIN')) return [[profile]]
+   if(sql.includes('FROM information_schema.tables')) return [[{available:0}]]
+   if(sql.includes('FROM marketing_enrollments e')) return [[
+     {id:'latest-sent',entity_id:'two',status:'waiting'}, pending
+   ]]
+   return [[]]
+ }}
+ for(const row of await readPipeline(pool,'owner','team')) {
+   assert.equal(row.mailStatus,'reply_pending')
+   assert.equal(row.marketingConfigId,'outreach')
+   assert.equal(row.marketingEnrollmentId,'reply-to-review')
+ }
 })

@@ -1,0 +1,275 @@
+--- a/backend/src/inbound-mail-watcher.ts
++++ b/backend/src/inbound-mail-watcher.ts
+@@ -59 +59 @@
+-  /(not now|no current (need|demand)|later this year|next quarter|keep.*on file|暂时不需要|目前没有需求|以后再联系|下个季度)/i;
++  /(not now|no current (need|demand)|later this year|next quarter|keep.*on file|very busy|currently busy|not available right now|available after|暂时不需要|目前没有需求|暂时没时间|最近比较忙|暂时没空|以后再联系|下个季度)/i;
+@@ -113 +113 @@
+-  return "auto_unknown";
++  return "interested_nurture";
+--- a/backend/src/mysql-store.ts
++++ b/backend/src/mysql-store.ts
+@@ -143 +143 @@
+-import type { CompanyProfile, DocumentAssetPlacement, DocumentDefaultProfile, DocumentLetterhead, DocumentSignature, DocumentStamp, Order, OrderEvent, OrderFile, OrderItem, Product, Shipment, ShipmentItem, TeamSystemSettings } from "./types.js";
++import type { CompanyProfile, MarketingConfig, MarketingEnrollment, MarketingSettings, SuppressionEntry, DocumentAssetPlacement, DocumentDefaultProfile, DocumentLetterhead, DocumentSignature, DocumentStamp, Order, OrderEvent, OrderFile, OrderItem, Product, Shipment, ShipmentItem, TeamSystemSettings } from "./types.js";
+@@ -1802,0 +1803,4 @@
++			    marketingConfigs: await loadMarketingConfigs(pool),
++			    marketingSettings: await loadMarketingSettings(pool),
++			    marketingEnrollments: await loadMarketingEnrollments(pool),
++			    suppressions: await loadSuppressions(pool),
+@@ -3321,0 +3326,65 @@
++  await pool.query(`CREATE TABLE IF NOT EXISTS marketing_config (
++    id VARCHAR(64) PRIMARY KEY,
++    team_id VARCHAR(64) NOT NULL,
++    owner_id VARCHAR(64) NOT NULL DEFAULT '',
++    name VARCHAR(120) NOT NULL DEFAULT '',
++    status VARCHAR(20) NOT NULL DEFAULT 'running',
++    config_json TEXT,
++    created_at DATETIME(3) NULL,
++    updated_at DATETIME(3) NULL,
++    INDEX idx_marketing_config_team (team_id)
++  )`);
++  await ensureColumn(pool, "marketing_config", "status", "VARCHAR(20) NOT NULL DEFAULT 'running'");
++  await pool.query(`CREATE TABLE IF NOT EXISTS marketing_settings (
++    team_id VARCHAR(64) PRIMARY KEY,
++    timezone_windows_json TEXT,
++    daily_limit INT NOT NULL DEFAULT 20,
++    sender_mode VARCHAR(20) NOT NULL DEFAULT 'rotate',
++    sender_email VARCHAR(200) NOT NULL DEFAULT '',
++    rotate_every INT NOT NULL DEFAULT 10,
++    follow_every INT NOT NULL DEFAULT 3,
++    follow_max INT NOT NULL DEFAULT 5,
++    sender_name VARCHAR(120) NOT NULL DEFAULT '',
++    sender_signature TEXT,
++    updated_at DATETIME(3) NULL
++  )`);
++  await ensureColumn(pool, "marketing_settings", "daily_limit", "INT NOT NULL DEFAULT 20");
++  await ensureColumn(pool, "marketing_settings", "sender_mode", "VARCHAR(20) NOT NULL DEFAULT 'rotate'");
++  await ensureColumn(pool, "marketing_settings", "sender_email", "VARCHAR(200) NOT NULL DEFAULT ''");
++  await ensureColumn(pool, "marketing_settings", "rotate_every", "INT NOT NULL DEFAULT 10");
++  await ensureColumn(pool, "marketing_settings", "follow_every", "INT NOT NULL DEFAULT 3");
++  await ensureColumn(pool, "marketing_settings", "follow_max", "INT NOT NULL DEFAULT 5");
++  await ensureColumn(pool, "marketing_settings", "sender_name", "VARCHAR(120) NOT NULL DEFAULT ''");
++  await ensureColumn(pool, "marketing_settings", "sender_signature", "TEXT");
++  await pool.query(`CREATE TABLE IF NOT EXISTS marketing_enrollments (
++    id VARCHAR(64) PRIMARY KEY,
++    team_id VARCHAR(64) NOT NULL,
++    config_id VARCHAR(64) NOT NULL,
++    entity_id VARCHAR(64) NOT NULL,
++    email VARCHAR(200) NOT NULL,
++    company VARCHAR(200) NOT NULL DEFAULT '',
++    country VARCHAR(80) NOT NULL DEFAULT '',
++    status VARCHAR(20) NOT NULL DEFAULT 'pending',
++    touch_count INT NOT NULL DEFAULT 0,
++    last_sent_at DATETIME(3) NULL,
++    next_send_at DATETIME(3) NULL,
++    cold_pool_at DATETIME(3) NULL,
++    failure_count INT NOT NULL DEFAULT 0,
++    last_error TEXT,
++    reply_classification VARCHAR(40) NULL,
++    created_at DATETIME(3) NULL,
++    updated_at DATETIME(3) NULL,
++    UNIQUE KEY uk_mkt_enroll (config_id, entity_id),
++    INDEX idx_mkt_enroll_email (email)
++  )`);
++  await ensureColumn(pool, "marketing_enrollments", "failure_count", "INT NOT NULL DEFAULT 0");
++  await ensureColumn(pool, "marketing_enrollments", "last_error", "TEXT");
++  await ensureColumn(pool, "marketing_enrollments", "reply_classification", "VARCHAR(40) NULL");
++  await pool.query(`CREATE TABLE IF NOT EXISTS suppressions (
++    id VARCHAR(64) PRIMARY KEY,
++    team_id VARCHAR(64) NOT NULL,
++    email VARCHAR(200) NOT NULL,
++    reason VARCHAR(40) NOT NULL DEFAULT '',
++    created_at DATETIME(3) NULL,
++    UNIQUE KEY uk_suppression (team_id, email)
++  )`);
+@@ -7624,0 +7694,61 @@
++async function loadMarketingConfigs(pool: MysqlQuerySource): Promise<MarketingConfig[]> {
++  return (await rows<Record<string, any>>(pool, "SELECT * FROM marketing_config")).map((row) => ({
++    id: row.id,
++    teamId: row.team_id,
++    ownerId: row.owner_id || "",
++    name: String(row.name || ""),
++    status: String(row.status || "running"),
++    configJson: String(row.config_json || "{}"),
++    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at || "",
++    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at || ""
++  }));
++}
++
++async function loadMarketingSettings(pool: MysqlQuerySource): Promise<MarketingSettings[]> {
++  return (await rows<Record<string, any>>(pool, "SELECT * FROM marketing_settings")).map((row) => ({
++    teamId: row.team_id,
++    timezoneWindowsJson: String(row.timezone_windows_json || "[]"),
++    dailyLimit: Number(row.daily_limit) || 20,
++    senderMode: (String(row.sender_mode || "rotate") === "fixed" ? "fixed" : "rotate") as "rotate" | "fixed",
++    senderEmail: String(row.sender_email || ""),
++    rotateEvery: Number(row.rotate_every) || 10,
++    followEvery: Number(row.follow_every) || 3,
++    followMax: Number(row.follow_max) || 5,
++    senderName: String(row.sender_name || ""),
++    senderSignature: String(row.sender_signature || ""),
++    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at || ""
++  }));
++}
++
++async function loadMarketingEnrollments(pool: MysqlQuerySource): Promise<MarketingEnrollment[]> {
++  return (await rows<Record<string, any>>(pool, "SELECT * FROM marketing_enrollments")).map((row) => ({
++    id: row.id,
++    teamId: row.team_id,
++    configId: row.config_id,
++    entityId: row.entity_id,
++    email: row.email,
++    company: String(row.company || ""),
++    country: String(row.country || ""),
++    status: row.status,
++    touchCount: Number(row.touch_count || 0),
++    lastSentAt: row.last_sent_at instanceof Date ? row.last_sent_at.toISOString() : row.last_sent_at || "",
++    nextSendAt: row.next_send_at instanceof Date ? row.next_send_at.toISOString() : row.next_send_at || "",
++    coldPoolAt: row.cold_pool_at instanceof Date ? row.cold_pool_at.toISOString() : row.cold_pool_at || "",
++    failureCount: Number(row.failure_count || 0),
++    lastError: String(row.last_error || ""),
++    replyClassification: row.reply_classification || undefined,
++    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at || "",
++    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at || ""
++  }));
++}
++
++async function loadSuppressions(pool: MysqlQuerySource): Promise<SuppressionEntry[]> {
++  return (await rows<Record<string, any>>(pool, "SELECT * FROM suppressions")).map((row) => ({
++    id: row.id,
++    teamId: row.team_id,
++    email: row.email,
++    reason: String(row.reason || ""),
++    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at || ""
++  }));
++}
++
+@@ -12557,0 +12688,4 @@
++    await replaceRows(connection, "marketing_config", store.marketingConfigs, (item) => [item.id, item.teamId, item.ownerId, item.name, item.status, item.configJson, item.createdAt ? mysqlDate(item.createdAt) : null, item.updatedAt ? mysqlDate(item.updatedAt) : null], "(id,team_id,owner_id,name,status,config_json,created_at,updated_at)");
++    await replaceRows(connection, "marketing_settings", store.marketingSettings, (item) => [item.teamId, item.timezoneWindowsJson, item.dailyLimit, item.senderMode, item.senderEmail, item.rotateEvery, item.followEvery, item.followMax, item.senderName, item.senderSignature, item.updatedAt ? mysqlDate(item.updatedAt) : null], "(team_id,timezone_windows_json,daily_limit,sender_mode,sender_email,rotate_every,follow_every,follow_max,sender_name,sender_signature,updated_at)");
++    await replaceRows(connection, "marketing_enrollments", store.marketingEnrollments, (item) => [item.id, item.teamId, item.configId, item.entityId, item.email, item.company, item.country, item.status, item.touchCount, item.lastSentAt ? mysqlDate(item.lastSentAt) : null, item.nextSendAt ? mysqlDate(item.nextSendAt) : null, item.coldPoolAt ? mysqlDate(item.coldPoolAt) : null, item.failureCount || 0, item.lastError || "", item.replyClassification || null, item.createdAt ? mysqlDate(item.createdAt) : null, item.updatedAt ? mysqlDate(item.updatedAt) : null], "(id,team_id,config_id,entity_id,email,company,country,status,touch_count,last_sent_at,next_send_at,cold_pool_at,failure_count,last_error,reply_classification,created_at,updated_at)");
++    await replaceRows(connection, "suppressions", store.suppressions, (item) => [item.id, item.teamId, item.email, item.reason, item.createdAt ? mysqlDate(item.createdAt) : null], "(id,team_id,email,reason,created_at)");
+--- a/backend/src/server-core.ts
++++ b/backend/src/server-core.ts
+@@ -1251,0 +1252,6 @@
++    if (existing.dispatchStatus === "failed") {
++      throw new OutboundEmailDispatchError(
++        existing.dispatchError || "上一封邮件已被 SMTP 明确拒绝",
++        "OUTBOUND_EMAIL_DISPATCH_FAILED"
++      );
++    }
+@@ -1298 +1304,6 @@
+-    log.dispatchStatus = "uncertain";
++    const code = typeof error === "object" && error && "code" in error ? String((error as { code?: unknown }).code || "") : "";
++    const message = error instanceof Error ? error.message : String(error || "");
++    const ambiguous = new Set(["ESOCKET", "ECONNECTION", "ETIMEDOUT", "ESOCKETTIMEDOUT", "EPIPE", "ECONNRESET", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN"]);
++    log.dispatchStatus = ambiguous.has(code) || /socket hang up|connection (?:lost|closed|reset)|timed? ?out/i.test(message)
++      ? "uncertain"
++      : "failed";
+--- a/backend/src/store.ts
++++ b/backend/src/store.ts
+@@ -171 +171 @@
+-import type { AcquisitionOutcomeFeedback, AgentJob, AgentJobIdempotencyAlias, AgentMemoryRecord, AgentMissionCheckpointRecord, AgentRunEventRecord, AgentRunRecord, AgentRunStepRecord, AiModelConfig, CaseStudy, CommissionCalculation, CommissionExport, CommissionItem, CommissionProduct, CommissionRule, Competitor, Customer, CustomerAcquisitionSourceEvent, CustomerActivity, CustomerIntelligenceSuggestion, CustomerMaintenanceWatch, CustomerOwnershipEvent, CustomerOwnershipMutationInput, CustomerOwnershipMutationResult, DailyReport, DailyReportComment, Deal, DealEvent, DealRecommendation, Exam, ExamAssignment, ExamAttempt, ExamQuestion, ExamQuestionLink, ExamSnapshot, ImportExportJob, InternalMessage, KnowledgeAsset, Lead, LeadActivity, LeadSourceConfig, LeadSourceEvent, MarketOpportunityBatch, MarketOpportunityCalculationEvent, MarketOpportunitySnapshot, MarketTradeObservation, Memo, MonthlySalesRecord, OcrJob, Organization, OutboundEmailLog, OrganizationAcceptedIdentifier, OrganizationAliasFact, OrganizationCanonicalMapping, OrganizationIdentityClaim, OrganizationIdentityConflict, OrganizationIdentityConflictReview, OrganizationIdentityEvent, OrganizationIdentityResolution, OrganizationRelationFact, OrganizationSourceBinding, OutreachSequence, PlanTask, PlanTemplate, ProblemItem, ProcurementSignal, ProspectCampaign, ProspectCampaignEvent, ProspectCampaignVersion, ProspectCandidateProcessingState, ProspectCoverageEvent, ProspectExecutionAttempt, ProspectExecutionCheckpoint, ProspectExecutionEvent, ProspectExecutionKernelState, ProspectExecutionLease, ProspectExecutionPage, ProspectExecutionThrottleBucket, ProspectProviderRequestAccountingEvidence, ProspectProviderRequestAttemptBinding, ProspectProviderRequestDispatch, ProspectProviderRequestEvent, ProspectProviderRequestLedger, ProspectRunEvent, ProspectRunQueueChildBinding, ProspectRunQueueParentBinding, ProspectRunShard, ProspectSchedule, ProspectSearchRun, ProspectSourceRawBatch, ProspectSourceRawHit, ProspectSourceRawRecord, ProspectStrategy, ProspectStrategyEvent, ProspectStrategySourcePosition, ProspectStrategySuggestion, ProspectSuperSearchEvent, ProspectSuperSearchMission, ProspectSuperSearchRound, ProspectTouchpoint, Peer, ProviderCatalogItem, ProviderConnection, ProviderRequestLog, ProviderResponseCache, QuoteHistoryRecord, Reminder, SalesRecordAudit, SalesTrainingRun, SessionUser, SkillResource, TenantProspect, Todo, TradeDocument, TradeDocumentImportAnalysis, User, WecomCommandEndpoint, WecomCommandReceipt, WecomMemberBinding, WecomMessage, WebsiteOpportunity, WhatsAppMessage, WhatsAppBinding } from "./types.js";
++import type { AcquisitionOutcomeFeedback, AgentJob, AgentJobIdempotencyAlias, AgentMemoryRecord, AgentMissionCheckpointRecord, AgentRunEventRecord, AgentRunRecord, AgentRunStepRecord, AiModelConfig, CaseStudy, CommissionCalculation, CommissionExport, CommissionItem, CommissionProduct, CommissionRule, Competitor, Customer, CustomerAcquisitionSourceEvent, CustomerActivity, CustomerIntelligenceSuggestion, CustomerMaintenanceWatch, CustomerOwnershipEvent, CustomerOwnershipMutationInput, CustomerOwnershipMutationResult, DailyReport, DailyReportComment, Deal, DealEvent, DealRecommendation, Exam, ExamAssignment, ExamAttempt, ExamQuestion, ExamQuestionLink, ExamSnapshot, ImportExportJob, InternalMessage, KnowledgeAsset, Lead, LeadActivity, LeadSourceConfig, LeadSourceEvent, MarketOpportunityBatch, MarketOpportunityCalculationEvent, MarketOpportunitySnapshot, MarketTradeObservation, Memo, MonthlySalesRecord, OcrJob, Organization, OutboundEmailLog, OrganizationAcceptedIdentifier, OrganizationAliasFact, OrganizationCanonicalMapping, OrganizationIdentityClaim, OrganizationIdentityConflict, OrganizationIdentityConflictReview, OrganizationIdentityEvent, OrganizationIdentityResolution, OrganizationRelationFact, OrganizationSourceBinding, OutreachSequence, MarketingConfig, MarketingEnrollment, MarketingSettings, SuppressionEntry, PlanTask, PlanTemplate, ProblemItem, ProcurementSignal, ProspectCampaign, ProspectCampaignEvent, ProspectCampaignVersion, ProspectCandidateProcessingState, ProspectCoverageEvent, ProspectExecutionAttempt, ProspectExecutionCheckpoint, ProspectExecutionEvent, ProspectExecutionKernelState, ProspectExecutionLease, ProspectExecutionPage, ProspectExecutionThrottleBucket, ProspectProviderRequestAccountingEvidence, ProspectProviderRequestAttemptBinding, ProspectProviderRequestDispatch, ProspectProviderRequestEvent, ProspectProviderRequestLedger, ProspectRunEvent, ProspectRunQueueChildBinding, ProspectRunQueueParentBinding, ProspectRunShard, ProspectSchedule, ProspectSearchRun, ProspectSourceRawBatch, ProspectSourceRawHit, ProspectSourceRawRecord, ProspectStrategy, ProspectStrategyEvent, ProspectStrategySourcePosition, ProspectStrategySuggestion, ProspectSuperSearchEvent, ProspectSuperSearchMission, ProspectSuperSearchRound, ProspectTouchpoint, Peer, ProviderCatalogItem, ProviderConnection, ProviderRequestLog, ProviderResponseCache, QuoteHistoryRecord, Reminder, SalesRecordAudit, SalesTrainingRun, SessionUser, SkillResource, TenantProspect, Todo, TradeDocument, TradeDocumentImportAnalysis, User, WecomCommandEndpoint, WecomCommandReceipt, WecomMemberBinding, WecomMessage, WebsiteOpportunity, WhatsAppMessage, WhatsAppBinding } from "./types.js";
+@@ -340,0 +341,4 @@
++  marketingConfigs: MarketingConfig[];
++  marketingEnrollments: MarketingEnrollment[];
++  marketingSettings: MarketingSettings[];
++  suppressions: SuppressionEntry[];
+@@ -520,0 +525,4 @@
++  marketingConfigs: [],
++  marketingEnrollments: [],
++  marketingSettings: [],
++  suppressions: [],
+--- a/frontend/acquisition-entry.ts
++++ b/frontend/acquisition-entry.ts
+@@ -1 +1 @@
+-export { initializeAcquisition, showAcquisition } from './src/prototype-api'
++export { initializeAcquisition, showAcquisition, importCustomerSpreadsheet } from './src/prototype-api'
+--- a/frontend/src/modules/trade-documents.ts
++++ b/frontend/src/modules/trade-documents.ts
+@@ -4294 +4294 @@
+-export async function importCustomersFromFile(button?: HTMLButtonElement) {
++export async function importCustomersFromFile(button?: HTMLButtonElement, selectedFile?: File) {
+@@ -4296 +4296 @@
+-  const file = input?.files?.[0];
++  const file = selectedFile || input?.files?.[0];
+--- a/frontend/src/prototype-api.ts
++++ b/frontend/src/prototype-api.ts
+@@ -3294,0 +3295,3 @@
++export async function importCustomerSpreadsheet(file: File) {
++  return importCustomersFromFile(undefined, file);
++}
+--- a/backend/src/types.ts
++++ b/backend/src/types.ts
+@@ -534,0 +535,67 @@
++/** 发件任务状态：running=运行中；paused=已暂停；done=已完成（手动模式发完）；cancelled=已取消。 */
++export type MarketingConfigStatus = "running" | "paused" | "done" | "cancelled";
++
++/** 营销全局设置（团队级，一次性配置：各时区发送窗口、每日发送上限）。 */
++export interface MarketingSettings {
++  teamId: string;
++  timezoneWindowsJson: string;
++  dailyLimit: number;
++  senderMode: "rotate" | "fixed";
++  senderEmail: string;
++  rotateEvery: number;
++  followEvery: number;
++  followMax: number;
++  senderName: string;
++  senderSignature: string;
++  updatedAt: string;
++}
++
++/** 发件任务（统一了半自动「手动选人」与全自动「规则选池」，规则细节存 configJson）。 */
++export interface MarketingConfig {
++  id: string;
++  teamId: string;
++  ownerId: string;
++  name: string;
++  status: MarketingConfigStatus;
++  configJson: string;
++  createdAt: string;
++  updatedAt: string;
++}
++
++/** 营销序列状态：终态（replied/unsubscribed/bounced_hard/complained）立即终止该客户所有活跃序列。 */
++export type MarketingEnrollmentStatus =
++  | "sending"
++  | "pending" | "waiting" | "replied" | "unsubscribed" | "bounced_hard"
++  | "complained" | "manual_takeover" | "unsuitable" | "completed"
++  | "auto_reply" | "reply_pending" | "no_current_demand" | "retrying" | "send_failed" | "send_uncertain";
++
++/** 营销序列报名：一个「客户 × 营销」的实例，记录当前步、触达次数、下次发送时间、进公海时间。 */
++export interface MarketingEnrollment {
++  id: string;
++  teamId: string;
++  configId: string;
++  entityId: string;
++  email: string;
++  company: string;
++  country: string;
++  status: MarketingEnrollmentStatus;
++  touchCount: number;
++  lastSentAt: string;
++  nextSendAt: string;
++  coldPoolAt: string;
++  failureCount?: number;
++  lastError?: string;
++  replyClassification?: ProspectReplyClassification;
++  createdAt: string;
++  updatedAt: string;
++}
++
++/** 全局抑制：命中即停止该邮箱在所有活跃序列中的待发。 */
++export interface SuppressionEntry {
++  id: string;
++  teamId: string;
++  email: string;
++  reason: string;
++  createdAt: string;
++}
++
+@@ -1278 +1345 @@
+-  dispatchStatus?: "pending" | "sent" | "uncertain";
++  dispatchStatus?: "pending" | "sent" | "failed" | "uncertain";

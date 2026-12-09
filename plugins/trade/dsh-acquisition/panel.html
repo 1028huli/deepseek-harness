@@ -1,17 +1,125 @@
-<nav id="pages" aria-label="自动化获客"><button data-page="search">搜客</button><button data-page="flow">自动流获客</button><button data-page="customers">客户管理</button><button data-page="tasks">发信任务</button><button data-page="compose" hidden>写邮件</button></nav>
+<nav id="pages" aria-label="自动化获客"><button data-page="search">搜客</button><button data-page="flow">自动流获客</button><button data-page="customers">客户管理</button><button data-page="marketing">自动化营销</button><button data-page="tasks">发信任务</button><button data-page="compose" hidden>写邮件</button></nav>
+<nav id="sectionNav" hidden aria-label="客户管理"><button data-section="customers">客户管理</button><button data-section="marketing">任务列表</button></nav>
 <div id="workbench"></div>
-<main id="directory" hidden><header><div><h1>客户管理</h1><p id="summary"></p></div><div class="actions-head"><button id="newCustomer" class="primary">新建客户</button><button id="reload">刷新名单</button></div></header>
-<nav id="scopes" aria-label="客户名单"><button data-scope="collected">采集总表</button><button data-scope="public">公海池</button><button data-scope="mine">我的客户</button></nav><section class="workspace"><div id="filters" aria-label="按跟进状态筛选"></div>
-<div class="toolbar"><input id="query" type="search" placeholder="搜索公司、邮箱、国家或联系人" aria-label="搜索客户"><select id="mail" aria-label="发信记录"><option value="">全部发信记录</option><option value="replied">已回复</option><option value="awaiting">已发信待回复</option><option value="queued">已加入任务</option><option value="taskSent">任务已发信</option><option value="manual">手动已发信</option><option value="unsent">尚未发信</option></select>
-<select id="rating" aria-label="熟客等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option><option value="unrated">熟客待评级</option></select>
-<button id="batch" class="primary" disabled>加入发信任务</button></div>
-<div id="notice" role="status"></div><div class="scroll"><table><thead><tr><th><input type="checkbox" id="all" aria-label="选择本页可加入任务的客户"></th><th>公司 / 地区</th><th>联系方式</th><th>归属 / 负责人</th><th>跟进状态</th><th>发信记录</th><th>熟客等级</th><th>下次跟进</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<main id="directory" hidden><header><div class="actions-head"><button id="goMarketing" class="primary">自动化</button><button id="openTaskList">任务列表</button><button id="newCustomer">新建客户</button></div></header>
+<nav id="scopes" class="scope-cards" aria-label="客户名单">
+<button data-scope="collected" aria-pressed="false"><span class="scope-card-head"><strong>采集总表</strong><b id="scopeCountCollected">0</b></span><span class="scope-card-stats" id="scopeStatsCollected"></span></button>
+<button data-scope="public" aria-pressed="false"><span class="scope-card-head"><strong>公海池</strong><b id="scopeCountPublic">0</b></span><span class="scope-card-stats" id="scopeStatsPublic"></span></button>
+<button data-scope="mine" aria-pressed="false"><span class="scope-card-head"><strong>我的客户</strong><b id="scopeCountMine">0</b></span><span class="scope-card-stats" id="scopeStatsMine"></span></button>
+</nav><section class="workspace">
+<div class="toolbar"><input id="query" type="search" placeholder="搜索公司、邮箱、国家或联系人" aria-label="搜索客户"><select id="countryFilter" aria-label="地区筛选"><option value="">全部地区</option></select><select id="statusFilter" aria-label="客户状态"></select>
+<select id="rating" aria-label="客户等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option><option value="unrated">熟客待评级</option></select></div>
+<div id="notice" role="status"></div><div class="scroll"><table><thead><tr id="customerHead"></tr></thead><tbody id="rows"></tbody></table></div>
 <footer><span id="count"></span><div><button id="prev">上一页</button><button id="next">下一页</button></div></footer></section></main>
-<dialog id="detail"><form method="dialog"><button aria-label="关闭客户详情" class="close">×</button></form><h2 id="company"></h2><p id="location"></p><dl id="facts"></dl>
-<div class="actions-head"><button id="profileEdit">编辑资料</button><button id="fileCustomer">转为我的客户</button><button id="releaseCustomer">放入公海池</button><button id="claimCustomer">领取客户</button></div>
-<form id="stageForm"><label>跟进状态<select id="stage"></select></label><label id="gradeLabel" hidden>熟客评级<select id="grade"><option value="">待评级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></label><button class="primary">保存跟进</button></form>
-<div class="actions"><label id="recipientLabel">收件邮箱<select id="recipient"></select></label><button id="compose">写邮件</button><button id="queue">加入发信任务</button><button id="register">登记外部手动发信</button></div><section id="tracking"><h3>跟进记录</h3><ol id="history"></ol><form id="noteForm"><label>本次跟进<textarea id="noteText" maxlength="2000" required></textarea></label><label>下次跟进<input type="datetime-local" id="nextTime"></label><button>保存记录</button></form></section><div id="dialogNotice" role="status"></div></dialog>
+<main id="marketing" hidden>
+<header class="task-page-header">
+  <h1>任务列表</h1>
+  <div class="actions-head"><button id="mkGlobalToggle" class="automation-control"><span class="automation-dot" aria-hidden="true"></span><span>自动化</span><span id="mkAutomationState" data-state="start">开始</span></button><button class="primary" id="mkNew">新建任务</button></div>
+</header>
+<p id="mkSummary" class="mk-summary" role="status"></p>
+<section id="mkBoard" class="mk-board" aria-label="任务概况">
+  <div class="mk-stats">
+    <div class="mk-stat"><span>任务</span><b id="mkStatTotal">0</b></div>
+    <div class="mk-stat"><span>待审阅草稿</span><b id="mkStatReview">0</b></div>
+    <div class="mk-stat"><span>已发邮件</span><b id="mkStatSent">0</b></div>
+    <div class="mk-stat"><span>待处理目标</span><b id="mkStatOther">0</b></div>
+  </div>
+</section>
+<section id="mkList" class="workspace" aria-label="任务">
+  <div class="toolbar"><input id="mkQuery" type="search" aria-label="搜索任务" placeholder="搜索任务名称"><select id="mkStatusFilter" aria-label="筛选任务状态"><option value="">全部任务状态</option><option value="running">运行中</option><option value="paused">已暂停</option><option value="done">已完成</option><option value="cancelled">已取消</option></select></div>
+  <div class="scroll"><table><thead><tr><th scope="col">任务</th><th scope="col">进度</th><th scope="col">规则</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead><tbody id="mkRows"></tbody></table></div>
+</section>
+</main>
+<dialog id="mkEditor" aria-labelledby="mkEditorTitle">
+<form id="mkEditForm">
+<h2 id="mkEditorTitle">编辑任务</h2>
+<div class="ot-section task-form-fields">
+<label class="ot-field">任务名称<input id="mkName" maxlength="120" required></label>
+<label class="ot-field">发送范围<select id="mkEditScope"><option value="first">仅发送首封</option><option value="follow">未回复继续跟进</option></select></label>
+<label class="ot-field">发送时间<select id="mkEditTime"><option value="immediate">立即发送</option><option value="verified_business">上班时间发送</option><option value="legacy" hidden>沿用原发送窗口</option></select></label>
+</div>
+<p id="mkNotice" role="status" class="ot-notice"></p>
+<div class="ot-actions"><button type="button" id="mkCancel">取消</button><button class="primary" id="mkSave" type="submit">保存</button></div>
+</form>
+</dialog>
+<dialog id="mkDetail" class="task-detail" aria-labelledby="mkDetailName">
+<header class="task-detail-header">
+  <div><h2 id="mkDetailName"></h2><p id="mkDetailMeta"></p></div>
+  <form method="dialog"><button aria-label="关闭详情" class="close">×</button></form>
+  <div id="mkDetailRules" class="mk-tags task-detail-rules" aria-label="任务规则"></div>
+</header>
+<section id="mkDetailProgress" aria-label="发送进度"></section>
+<section class="task-execution" aria-labelledby="mkExecutionTitle">
+  <div class="task-execution-header"><h3 id="mkExecutionTitle">自动化过程</h3><span id="mkExecutionSummary" role="status"></span></div>
+  <ol id="mkExecutionSteps" class="task-execution-steps"></ol>
+</section>
+<section class="task-message-area" aria-labelledby="mkMessagesTitle">
+  <header><h3 id="mkMessagesTitle">邮件明细</h3><button type="button" id="mkDraftRefresh">刷新</button></header>
+  <div class="task-message-toolbar">
+    <input id="mkMessageQuery" type="search" aria-label="搜索邮件明细" placeholder="搜索公司或邮箱">
+    <select id="mkMessageState" aria-label="筛选邮件状态"></select>
+    <button type="button" id="mkDraftRewrite">重写所选</button><button type="button" class="primary" id="mkDraftQueue">所选邮件入队</button>
+  </div>
+  <p id="mkDraftNotice" role="status" class="ot-notice"></p>
+  <div class="task-message-layout">
+    <div id="mkDraftList" class="task-message-list" aria-label="收件人"></div>
+    <section id="mkMessagePreview" class="task-message-preview" aria-label="邮件内容"></section>
+  </div>
+</section>
+</dialog>
+
+<dialog id="detail" class="customer-detail">
+<button type="button" id="detailClose" class="detail-close" aria-label="关闭客户详情">×</button>
+<header class="detail-sticky-header"><div class="detail-title"><div><h2 id="company"></h2><p class="location-row"><span id="location"></span><span id="localTime" class="local-time" aria-live="off">当地时间 —</span></p></div></div></header>
+<div class="detail-body"><section id="profileSection" class="detail-section"><div class="detail-section-heading"><h3>企业资料</h3><button id="profileEdit">编辑资料</button></div><dl id="facts"></dl><div id="detailState"><span id="stageLabel">跟进状态</span><select id="stage"></select><label id="gradeLabel" hidden><span>熟客评级</span><select id="grade"><option value="">待评级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></label><span id="poolState" class="tag">公海池</span></div></section>
+<div class="detail-actions"><div class="actions-head"><button id="claimCustomer">加入我的客户</button><button id="releaseCustomer">移入公海池</button></div><div class="actions-head"><button id="compose">写邮件</button><button id="queue">自动化任务</button><button id="register">记录外部邮件</button></div></div>
+<section id="tracking" class="detail-section"><h3>跟进记录</h3><section id="customerReplyReview" class="task-message-notice" hidden></section><ol id="history"></ol><form id="noteForm"><h4>记录本次跟进</h4><label>跟进内容<textarea id="noteText" maxlength="2000" required></textarea></label><label>下次跟进时间<input type="datetime-local" id="nextTime"></label><div class="followup-quick" aria-label="快速设置下次跟进"><button type="button" data-followup-days="1">明天</button><button type="button" data-followup-days="3">3 天后</button><button type="button" data-followup-days="7">1 周后</button></div><div class="detail-note-actions"><button class="primary">保存记录</button></div></form></section><div id="dialogNotice" role="status"></div></div></dialog>
+<dialog id="emailDetail" class="email-detail" aria-labelledby="emailDetailTitle">
+  <header class="email-detail-header">
+    <h3 id="emailDetailTitle">发信详情</h3>
+    <form method="dialog"><button id="emailDetailClose" aria-label="关闭发信详情" autofocus>×</button></form>
+  </header>
+  <div id="emailDetailBody" class="email-detail-body"></div>
+</dialog>
 <dialog id="editor"><form id="recordForm"><h2 id="recordTitle"></h2>
 <fieldset id="profileFields"><label>公司名称<input name="company" maxlength="200" required></label><label>国家 / 地区<input name="country" maxlength="80"></label><label>主要联系人<input name="contact" maxlength="120"></label><label>邮箱<input type="email" name="email" maxlength="254"></label><label>官网<input name="website" maxlength="255"></label></fieldset>
 <label id="reasonField" hidden>退回原因<textarea name="reason" minlength="2" maxlength="500"></textarea></label>
-<label id="matchField" hidden>相似客户<select name="match"></select></label><p id="recordError" role="status"></p><div class="actions-head"><button type="button" id="cancelRecord">取消</button><button class="primary" id="submitRecord">保存</button></div></form></dialog>
+<label id="matchField" hidden>相似客户<select name="match"></select></label><p id="recordError" role="status"></p><div class="actions-head"><button type="button" id="importCustomer">导入客户</button><input id="customerImportFile" type="file" accept=".xlsx,.xls,.csv" hidden><button type="button" id="cancelRecord">取消</button><button class="primary" id="submitRecord">保存</button></div></form></dialog>
+<dialog id="outreachTaskConfig" aria-labelledby="otDialogTitle"><form method="dialog"><button aria-label="关闭" class="close">×</button></form>
+<h2 id="otDialogTitle">新建自动化任务</h2><p id="otConfigCount" class="ot-subtitle"></p><p id="otModeHint" class="ot-subtitle" style="margin:0 0 14px"></p>
+<section id="otCustomerStep" hidden aria-labelledby="otCustomerTitle">
+<h3 id="otCustomerTitle">选择客户</h3>
+<div class="task-picker-toolbar"><input type="search" id="otCustomerQuery" aria-label="搜索客户" placeholder="搜索公司或邮箱"><select id="otCustomerPool" aria-label="筛选客户来源"><option value="all">全部来源</option><option value="collected">采集总表</option><option value="public">公海池</option></select></div>
+<div id="otCustomerRows" class="task-customer-list"></div>
+<div class="task-picker-paging"><span id="otCustomerPage"></span><div class="actions-head"><button id="otCustomerPrev" type="button">上一页</button><button id="otCustomerNext" type="button">下一页</button></div></div>
+</section>
+<div id="otRuleStep">
+<label id="otNameField" class="ot-field task-name-field" hidden>任务名称<input id="otTaskName" maxlength="120" placeholder="例如 英国客户开发"></label>
+<section class="ot-section">
+<h3 class="ot-section-title" id="otSkillTitle">写信 Skill</h3>
+<select id="otSkillSelect" aria-labelledby="otSkillTitle"></select>
+<p id="otSkillStatus" role="status"></p>
+<details id="otSkillPreview" hidden><summary>预览 Skill</summary><pre id="otSkillText" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto"></pre></details>
+<section id="otSkillManage" hidden>
+<label>邮件类型<select id="mkSkillKind"><option value="first">首封开发信</option><option value="silent">未回复跟进</option><option value="reply">已回复跟进</option></select></label>
+<p id="mkSkillName"></p><p id="mkSkillAvailability"></p>
+<label>导入 Markdown<input type="file" id="mkSkillFile" accept=".md,text/markdown"></label>
+<label>Skill 内容<textarea id="mkSkillText" rows="8" readonly></textarea></label>
+<div class="actions-head"><button id="mkSkillSave" type="button">保存 Skill</button><button id="mkSkillDefault" type="button">恢复默认</button></div>
+<p id="mkSkillNotice" role="status"></p>
+</section>
+</section>
+<section class="ot-section">
+<label class="ot-field">发送范围<select id="otSendScope"><option value="first">仅发送首封</option><option value="follow">首封后按发件模式跟进</option></select></label>
+<label class="ot-field">发送时间<select id="otSendTime"><option value="immediate">立即发送</option><option value="verified_business" selected>上班时间发送</option></select></label>
+</section>
+</div>
+<p id="otNotice" role="status" class="ot-notice"></p>
+<div class="ot-actions">
+<button type="button" id="otCancel">取消</button>
+<button type="button" id="otBack" hidden>上一步</button>
+<button type="button" class="primary" id="otNext" hidden>下一步</button>
+<button type="button" id="otConfirm">创建任务草稿</button>
+<button type="button" class="primary" id="otExecute">执行自动化</button>
+</div>
+</dialog>

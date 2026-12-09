@@ -2,9 +2,14 @@ import {createRequire} from 'node:module'
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
+import {execFileSync} from 'node:child_process'
 const require=createRequire(new URL('./runtime/package.json',import.meta.url))
 const {build}=await import(require.resolve('vite/package.json').replace('package.json','dist/node/index.js'))
 const base=fileURLToPath(new URL('./runtime/frontend/',import.meta.url))
+const compose=join(base,'src/modules/mail-center.ts')
+if(!readFileSync(compose,'utf8').includes('"/api/mail-center/geeksend/send"')){
+  execFileSync('patch',['--batch','--forward','-p1','-i',fileURLToPath(new URL('./geeksend-compose.patch',import.meta.url))],{cwd:base,stdio:'inherit'})
+}
 const dist=fileURLToPath(new URL('./dist/',import.meta.url))
 mkdirSync(dist,{recursive:true})
 for (const file of ['views.html','views.css']) writeFileSync(join(dist,file),readFileSync(join(base,file)))

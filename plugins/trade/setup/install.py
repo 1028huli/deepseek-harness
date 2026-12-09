@@ -25,8 +25,8 @@ PROSPECT_COVERAGE_MASTER_SECRET EMAIL_TRACKING_SECRET""".split()
 GRANTS = {
     'customers': 'acquisition_contacts_json,email,id,owner_id,team_id',
     'leads': 'email,id,owner_id,team_id',
-    'mail_center_messages': 'direction,folder_kind,from_address,in_reply_to,owner_id,sent_at,team_id',
-    'outbound_email_logs': 'dispatch_status,entity_id,entity_type,message_id,owner_id,recipient,replied_at,request_id,sent_at,source,subject,team_id',
+    'mail_center_messages': 'direction,folder_kind,from_address,in_reply_to,message_id,owner_id,sent_at,snippet,subject,team_id',
+    'outbound_email_logs': 'bounced_at,dispatch_status,entity_id,entity_type,message_id,open_count,owner_id,recipient,replied_at,request_id,sent_at,source,subject,team_id',
     'prospect_outreach_batches': 'batch_status,items_json,owner_id,team_id',
     'prospect_outreach_plans': 'items_json,owner_id,plan_status,target_json,team_id',
     'website_opportunities': 'contact_info,extracted_contacts_json,id,owner_id,team_id',

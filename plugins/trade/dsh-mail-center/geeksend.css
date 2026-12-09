@@ -1,0 +1,10 @@
+.geeksend-dialog{width:min(600px,calc(100% - 32px));max-height:85vh;overflow:auto;padding:22px;border:1px solid #b9c9d5;border-radius:12px;background:#fff;color:#192d3c}
+.geeksend-dialog::backdrop{background:#10283b66}
+.geeksend-dialog header,.geeksend-controls{display:flex;align-items:center;gap:12px}
+.geeksend-dialog header{justify-content:space-between}
+.geeksend-dialog h2{margin:0;font-size:20px}
+.geeksend-dialog h3{margin:20px 0 6px;font-size:15px}
+.geeksend-dialog select{flex:1;min-width:0;padding:7px}
+.geeksend-list{padding:0;margin:8px 0;list-style:none}
+.geeksend-list li{border-bottom:1px solid #e0e8ed;padding:6px 0}
+.geeksend-list small{display:block;color:#40596b}

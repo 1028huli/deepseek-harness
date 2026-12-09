@@ -4,21 +4,31 @@ import { homedir } from 'node:os'
 import { join, extname } from 'node:path'
 import mysql from 'mysql2/promise'
 import { readPipeline, updateFollowup } from './pipeline.mjs'
+import { geeksendCredentials } from './email-verification.mjs'
+import { geeksendOpenWebhook } from './geeksend-webhook.mjs'
 
 export const inject = ['webServer']
 const prefix = '/local-acquisition'
-const files=new Map(['panel.html','panel.css','panel.js','records.js','mount.js','dist/features.js','dist/views.html','dist/views.css'].map(file=>[prefix+'/'+file.split('/').pop(),new URL(file,import.meta.url)]))
-const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.woff2':'font/woff2'}
-const api=/^\/api\/(?:auth\/me|iam\/capabilities|tools|lead-providers|lead-finder|auto-flow|prospects|prospect-[a-z-]+|lead-sources|website-opportunities|organization-identity-conflicts|ai-engine|ai-background-research|ai-config|company-profile|development-email|mail-center|sender-mailboxes|outbound-emails|outreach-[a-z-]+|customers|leads|todos|deal-recommendations|email-tracking|integrations\/(?:local-runners|local-runner-tasks))(?:\/|$)/
+const files=new Map(['panel.html','panel.css','panel.js','customer-status.mjs','marketing-task-status.mjs','marketing-execution.mjs','records.js','mount.js','dist/features.js','dist/views.html','dist/views.css'].map(file=>[prefix+'/'+file.split('/').pop(),new URL(file,import.meta.url)]))
+const mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.woff2':'font/woff2'}
+const api=/^\/api\/(?:auth\/me|iam\/capabilities|tools|lead-providers|lead-finder|auto-flow|prospects|prospect-[a-z-]+|lead-sources|website-opportunities|organization-identity-conflicts|ai-engine|ai-background-research|ai-config|company-profile|development-email|mail-center|sender-mailboxes|outbound-emails|outreach-[a-z-]+|marketing-configs|marketing-settings|marketing-skills|customers|leads|todos|deal-recommendations|email-tracking|integrations\/(?:local-runners|local-runner-tasks))(?:\/|$)/
 const error = (status,message) => Object.assign(new Error(message),{status})
 
 export function apply(ctx, options={}) {
   const home=options.dataDirectory || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'acquisition/service')
   const config=JSON.parse(readFileSync(join(home,'config.json'),'utf8'))
   const {owner,team}=config
+  const verificationConfigured=Boolean(geeksendCredentials(config.env,process.env))
   const pool=mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:5})
   const service=localService(home,config,pool)
   ctx.effect(() => () => {service.stop();return pool.end()})
+  const webhookSecret=(config.env.GEEKSEND_WEBHOOK_SECRET || process.env.GEEKSEND_WEBHOOK_SECRET || '').trim()
+  if(/^[A-Za-z0-9_-]{32,128}$/.test(webhookSecret)){
+    const path=prefix+'/webhooks/geeksend/opened'
+    const handler=geeksendOpenWebhook({pool,owner:{id:owner,teamId:team},path,secret:webhookSecret,
+      ready:service.ready,logError:code=>ctx.logger.warn('Geeksend webhook storage failed: '+code)})
+    ctx.effect(()=>ctx.webServer.register({path,kind:'prefix',auth:'anonymous',handler}))
+  }
   ctx.effect(() => ctx.webServer.register({
     path:prefix,kind:'prefix',auth:'required',
     async handler(req,res,peer) {
@@ -51,7 +61,7 @@ export function apply(ctx, options={}) {
           try { input=JSON.parse(Buffer.concat(parts).toString()) } catch { throw error(400,'请求格式无效') }
           await updateFollowup(pool,owner,team,input)
         } else if (req.method!=='GET') throw error(405,'请求方法无效')
-        res.end(JSON.stringify({owner,team,rows:await readPipeline(pool,owner,team)}))
+        res.end(JSON.stringify({owner,team,verificationConfigured,rows:await readPipeline(pool,owner,team)}))
       } catch (e) {
         if (res.headersSent) return res.destroy()
         if (!e.status) ctx.logger.warn('Acquisition database request failed: '+(e.code || e.name))

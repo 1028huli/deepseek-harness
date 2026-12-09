@@ -12,6 +12,10 @@
   "files": [
     "host.mjs",
     "service.mjs",
+    "geeksend-routes.mjs",
+    "geeksend-ui.js",
+    "geeksend.css",
+    "geeksend-compose.patch",
     "worker.mjs",
     "build.mjs",
     "mount.js",

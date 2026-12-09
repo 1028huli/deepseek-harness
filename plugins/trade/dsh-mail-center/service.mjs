@@ -27,7 +27,9 @@ export function localService(home, config, pool) {
     if (closed) throw Error('插件已卸载')
     worker = fork(new URL('./worker.mjs', import.meta.url), [], { cwd: runtime,
       execArgv:['--import', require.resolve('tsx/esm')], stdio:['ignore','inherit','inherit','ipc'],
-      env: {PATH:process.env.PATH, HOME:homedir(), ACQUISITION_HOME:home, ACQUISITION_GATE:key} })
+      env: {PATH:process.env.PATH, HOME:homedir(), ACQUISITION_HOME:home, ACQUISITION_GATE:key,
+        GEEKSEND_CLIENT_ID:process.env.GEEKSEND_CLIENT_ID || '',
+        GEEKSEND_CLIENT_SECRET:process.env.GEEKSEND_CLIENT_SECRET || ''} })
     const child = worker
     await new Promise((resolve,reject) => {
       const timer=setTimeout(() => { child.kill(); reject(Error('邮件服务启动超时')) },45000)

@@ -7,7 +7,7 @@ async function api(path,method='GET',body,headers={}) {
 }
 
 /** Bind customer profile forms to the CRM store and its versioned ownership operations. */
-export function bindRecords(root,refresh) {
+export function bindRecords(root,refresh,importCustomerSpreadsheet) {
   const el=id=>root.getElementById(id)
   const form=el('recordForm'), fields=form.elements
   let action,row,submitting=false,preview,chosen
@@ -27,6 +27,7 @@ export function bindRecords(root,refresh) {
     form.reset()
     const profile=mode==='new'||mode==='edit'
     el('profileFields').hidden=!profile;el('profileFields').disabled=!profile
+    el('importCustomer').hidden=mode!=='new'
     el('reasonField').hidden=mode!=='release';fields.reason.disabled=mode!=='release';fields.reason.required=mode==='release'
     el('matchField').hidden=true;fields.match.disabled=true
     for(const key of ['company','country','contact','website']) fields[key].value=row?.[key] || ''
@@ -94,6 +95,20 @@ export function bindRecords(root,refresh) {
     await api('/customers/'+encodeURIComponent(chosen.id)+'/'+action,'POST',{expectedVersion:chosen.ownershipVersion || 0,...(action==='release'?{reason:fields.reason.value.trim()}:{})})
   }
   el('cancelRecord').onclick=()=>el('editor').close()
+  el('importCustomer').onclick=()=>el('customerImportFile').click()
+  el('customerImportFile').onchange=async()=>{
+    const file=el('customerImportFile').files?.[0]
+    if(!file)return
+    if(submitting)return
+    submitting=true;el('importCustomer').disabled=true;el('cancelRecord').disabled=true;el('submitRecord').disabled=true;el('recordError').textContent=''
+    try{
+      if(typeof importCustomerSpreadsheet!=='function')throw Error('客户表格导入暂不可用')
+      await importCustomerSpreadsheet(file)
+      el('editor').close()
+      await refresh('new')
+    }catch(error){el('recordError').textContent=error.message||'客户导入失败';el('customerImportFile').value=''}
+    finally{submitting=false;el('customerImportFile').value='';el('importCustomer').disabled=false;el('cancelRecord').disabled=false;el('submitRecord').disabled=false}
+  }
   el('editor').addEventListener('cancel',e=>{if(submitting)e.preventDefault()})
   form.onsubmit=async e=>{
     e.preventDefault();if(submitting)return

@@ -14,7 +14,21 @@ Open Customers to switch between collected leads, the public pool, and your cust
 
 Each profile shows notes, reminders, sends and replies, stage changes, and ownership history. Ownership and sales stages are independent. Queued recipients appear as scheduled. A successful send or a manually recorded send moves the record into communication. Subsequent stages include unsuitable, negotiating, and regular, with S/A/B/C ratings for regular customers. Reply filters use delivery logs and matching email headers. The mail integration uses column-level read permissions.
 
+Open a sent message from the follow-up history to view email activity and its status badge: Sent, Failed, Bounced, or Read. Read reflects a recorded open signal. Closing the message returns to the same customer profile.
+
+The follow-up status column shows the latest recorded send outcome for each customer as Sent, Failed, or Read. Bounce details appear in the message history. Geeksend sends request open tracking. To collect opens, set a random 32-character or longer URL-safe `GEEKSEND_WEBHOOK_SECRET` in the acquisition service `env`, restart Harness, and expose only the callback via HTTPS. Register the URL ending in `/local-acquisition/webhooks/geeksend/opened/<secret>` in Geeksend with object `campaign_email` and action `opened`. The receiver matches the task or send identifier and original recipient and stores the first open. Send results and bounce reports continue to arrive through the result query and inbox sync, respectively.
+
+The public pool uses the same reply judgment for manual and automated messages. When inbox sync links a reply to a system SMTP or Geeksend send, a confirmed human reply moves the customer to the sender’s customer list and sets their stage to In conversation. Automatic replies stay in the public pool. Uncertain replies remain there for review in the follow-up details.
+
 Harness uses the configured business account as the current owner.
+
+### Geeksend email verification
+
+Get the credentials from [Geeksend account API settings](https://app.geeksend.com/account/api). Set `GEEKSEND_CLIENT_ID` and `GEEKSEND_CLIENT_SECRET` in the `env` section of `~/.dsh/acquisition/service/config.json` or in the environment that launches Harness, then restart Harness.
+
+The background worker verifies existing, new, and edited addresses. Each team reuses address results for 30 days. Marketing checks cached results for confirmed invalid addresses. Other verification states appear in the customer table and do not pause delivery. Drafts already held for address review remain available in the task’s email details, where you can queue or skip them.
+
+Marketing uses a ready Geeksend account bound in Mail Center. The task prefers the configured sender address, then the owner’s outbound address, then the first available binding. Customers waiting for reply confirmation or draft review stay on hold individually while eligible customers in the same task continue.
 
 ## Build
 

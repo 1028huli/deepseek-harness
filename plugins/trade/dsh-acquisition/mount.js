@@ -55,9 +55,9 @@ function featureEnvironment(root) {
   function scopedFetch(input, init={}) {
     const request = new Request(input,init)
     const url = route(request.url)
-    const mapped = new Request(url,request)
-    if(new URL(url,location.href).pathname.startsWith(prefix+'/api/')) mapped.headers.set('X-Acquisition-Edit','1')
-    return window.fetch(mapped)
+    const headers = new Headers(request.headers)
+    if(new URL(url,location.href).pathname.startsWith(prefix+'/api/')) headers.set('X-Acquisition-Edit','1')
+    return window.fetch(url, { ...init, headers })
   }
   class ScopedEvents extends EventSource { constructor(url,options){super(route(url),options)} }
   const local=scopedStorage(localStorage), session=scopedStorage(sessionStorage)
@@ -81,7 +81,7 @@ async function initialize() {
   scope.innerHTML='<link rel="stylesheet" href="'+prefix+'/views.css">'+views
   const features=createFeatures(featureEnvironment(scope))
   await features.initializeAcquisition()
-  const open=mountDirectory(root,features.showAcquisition)
+  const open=mountDirectory(root,features.showAcquisition,features.importCustomerSpreadsheet)
   return {node,open,onLeave:()=>features.showAcquisition('customers')}
 }
 export async function mount(element,page) {
