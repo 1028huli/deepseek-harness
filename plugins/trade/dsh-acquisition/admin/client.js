@@ -397,6 +397,26 @@ window.__ModuleLoader__.load({
     function icon({ active, size }) {
       return h(active ? IconUsersOutlineMedium : IconUsersOutlineRegular, { size })
     }
+    function SidebarBrandMark({ size }) {
+      return h('img', {
+        className: 'trade-sidebar-brand-mark',
+        src: '/trade-admin/tiancheng-logo.png',
+        alt: '',
+        width: size,
+        height: size,
+        draggable: false,
+      })
+    }
+
+    function SidebarBrandName() {
+      return h(
+        'span',
+        { className: 'company-brand-wordmark trade-sidebar-brand-name' },
+        h('strong', { lang: 'zh-CN' }, '天成教育'),
+        h('small', { lang: 'en' }, 'TIANCHENG EDUCATION'),
+      )
+    }
+
     function Workspace({ t, members = false }) {
       const frame = useRef(null)
       useEffect(() => {
@@ -552,6 +572,12 @@ window.__ModuleLoader__.load({
         })
         const t = ctx.locale.bind(id)
         ctx.provide('managedModelSettings', modelSettings(t))
+        ctx.slots.inject('sidebar.brand.mark', () =>
+          ctx.slots.register({ name: 'sidebar.brand.mark' }, SidebarBrandMark),
+        )
+        ctx.slots.inject('sidebar.brand.name', () =>
+          ctx.slots.register({ name: 'sidebar.brand.name' }, SidebarBrandName),
+        )
         ctx.slots.inject('settings.launcher', () =>
           ctx.slots.register(
             {

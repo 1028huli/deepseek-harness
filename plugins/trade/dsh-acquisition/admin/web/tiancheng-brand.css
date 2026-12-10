@@ -1,0 +1,15 @@
+.company-brand-wordmark strong,
+.company-brand-wordmark small {
+  display: block;
+}
+
+.company-brand-wordmark strong {
+  font: 700 var(--trade-brand-title-size, 24px)/1.18 "Songti SC", "Noto Serif CJK SC", STSong, SimSun, serif;
+  letter-spacing: .12em;
+}
+
+.company-brand-wordmark small {
+  margin-top: var(--trade-brand-subtitle-gap, 3px);
+  font: 700 var(--trade-brand-subtitle-size, 8px)/1.3 Arial, sans-serif;
+  letter-spacing: .13em;
+}

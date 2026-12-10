@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 The Web profile serves an independent sign-in at `/trade-admin/`. The platform administrator creates companies, initializes their administrators, views members, sets seat limits and manages employees. A company administrator manages employees and assigns sales, manager or administrator roles within their own company. Each active account, including a company administrator, occupies one seat. Suspending an employee releases the seat and invalidates their current sessions. Activating a member and changing the limit serialize on the same company row in MySQL.
 
-The DSH Web sidebar opens Trade workspace on the same port at `/trade-admin/`. Platform administrators can see each company’s total members and active seats and reset the password of a member. Company administrators see their own employee management page. Employees use the business pages. Passwords are shown to the operator when creating or resetting an account. Reset invalidates the previous password and sessions.
+The DSH Web sidebar shares the Tiancheng Education logo with the sign-in page and the administration header. The collapsed sidebar shows the red emblem. The DSH Web sidebar opens Trade workspace on the same port at `/trade-admin/`. Platform administrators can see each company’s total members and active seats and reset the password of a member. Company administrators see their own employee management page. Employees use the business pages. Passwords are shown to the operator when creating or resetting an account. Reset invalidates the previous password and sessions.
 
 ## Employee workspace
 

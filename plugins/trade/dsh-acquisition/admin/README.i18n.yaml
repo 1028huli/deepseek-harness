@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write plugins/trade/dsh-acquisition/admin/README.md
 /company-administration:
-  en: 46e888d75badcc6a
-  zh: d6cf79d5e0a8900c
+  en: 2bae95223cc28a8f
+  zh: e3b32066f0c62459
 /company-administration/employee-workspace:
   en: b4852791348b237f
   zh: cf6de5881a22f604

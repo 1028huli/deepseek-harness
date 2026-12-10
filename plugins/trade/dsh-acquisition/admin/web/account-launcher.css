@@ -1,3 +1,26 @@
+@import url('tiancheng-brand.css');
+
+.trade-sidebar-brand-mark {
+  display: block;
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+:where([data-windows-titlebar]) .trade-sidebar-brand-mark {
+  width: 38px;
+  height: 38px;
+}
+[data-sidebar-toggle] .trade-sidebar-brand-mark {
+  width: 24px;
+  height: 24px;
+}
+.trade-sidebar-brand-name {
+  --trade-brand-title-size: 22px;
+  --trade-brand-subtitle-gap: 2px;
+  display: block;
+  white-space: nowrap;
+}
+
 .trade-account-launcher {
   flex: 1;
   min-width: 0;
