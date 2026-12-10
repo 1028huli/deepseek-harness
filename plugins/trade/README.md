@@ -19,6 +19,8 @@ pnpm dsh web
 
 Open the local sign-in link issued at launch. At the first-run preview notice, click Continue. To explore the plugins before configuring a model, choose Add API key and then Configure later. The installer builds the plugins, starts a dedicated local MySQL instance, provisions two database accounts, pairs the acquisition runner, and registers the acquisition, mail, and company directory plugins in the Web profile. For subsequent launches, run `pnpm dsh web` from the same checkout. Keep the checkout in place because the profile links to its plugin directories.
 
+For the Tiancheng Education company sign-in page, run `python3 plugins/trade/setup/install.py --company-admin` in place of the installation command above. This also creates the `trade_admin` database in the dedicated local MySQL instance and registers the company administration plugin in the Web profile. An existing company administration configuration is reused. After starting Web, open `/trade-admin/login`. First-time setup saves the platform account and generated password in `$DSH_HOME/trade-admin/platform-login.txt`.
+
 ## First use
 
 | Sidebar entry | What you can do |

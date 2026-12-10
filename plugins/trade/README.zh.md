@@ -19,6 +19,8 @@ pnpm dsh web
 
 打开启动时给出的本机登录链接。第一次打开会看到预览版说明。点击「继续」后，如果只想先看插件，可以点「添加 API Key」再选「稍后配置」。安装器会编译插件、初始化本机 MySQL、创建两套数据库账号、配对获客执行器，并把获客、邮件中心和公司管理插件注册到 Web 配置。日常启动只需在同一仓库目录执行 `pnpm dsh web`。插件按目录注册，安装后请保留这个目录。
 
+需要天成教育企业登录页时，把上面的安装命令换成 `python3 plugins/trade/setup/install.py --company-admin`。安装器还会在专用的本机 MySQL 实例中创建 `trade_admin` 数据库，并把企业后台插件注册到 Web 配置。已有的企业后台配置会继续使用。启动 Web 后打开 `/trade-admin/login`。首次初始化会把平台账号和随机密码写入 `$DSH_HOME/trade-admin/platform-login.txt`。
+
 ## 第一次打开侧边栏
 
 | 入口 | 可以做什么 |
