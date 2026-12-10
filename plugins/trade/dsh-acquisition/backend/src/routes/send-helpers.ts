@@ -3,9 +3,11 @@
  * 供「发件任务」（自动化营销）复用；与具体业务无关的纯发件能力。
  */
 import { getStore } from "../store.js";
-import { runCliSummary } from "../cli-ai.js";
-import { buildMailPersonalizePrompt } from "../mail-center.js";
-import type { CompanyProfile } from "../types.js";
+import { EngineUnavailableError, chooseEngineRunner, enqueueEngineCliTask, waitForEngineCliTask } from "../ai-engine-service.js";
+import { engineCliProfile, readTeamAiEngineSettings } from "../ai-engine-settings.js";
+import { buildEmailCliPrompt } from "../ai-engine-prompts.js";
+import { getLocalRunnerService } from "../integrations/integration-runtime.js";
+import type { CompanyProfile, SessionUser } from "../types.js";
 
 const EMAIL_RE = /[\w.%+-]+@[\w.-]+\.[a-z]{2,}/i;
 const BUSINESS_START = 9;
@@ -135,23 +137,66 @@ export function buildSenderContext(senderProfile: SenderProfileLike, sender: Sen
   ].join("\n");
 }
 
-/** 千人千面：复用 buildMailPersonalizePrompt（草稿为空=从零写），生成主题+正文。holiday 非空时生成节日专题祝福营销邮件。followUp 非空时生成跟进邮件（延续对话）。 */
-export async function personalizeEmail(candidate: { company: string; contact: string }, email: string, teamId: string, senderContext: string, holiday = "", followUp = ""): Promise<{ subject: string; body: string }> {
-  const prompt = buildMailPersonalizePrompt({
-    to: email,
-    company: candidate.company,
-    contact: candidate.contact || "",
-    content: "",
-    lang: "en",
-    research: null
-  });
+/** 选择任务负责人自己的 CodeBuddy Runner，供营销的写信和读信复用。 */
+export async function marketingCodeBuddy(owner: SessionUser) {
+  const service = getLocalRunnerService();
+  if (!service) {
+    throw new EngineUnavailableError("AI_ENGINE_RUNNER_UNAVAILABLE", "本机 CodeBuddy Runner 服务暂不可用", 503);
+  }
+  const settings = await readTeamAiEngineSettings(owner.teamId);
+  const runners = (await service.runners(owner)).filter(runner =>
+    runner.ownerId === owner.id &&
+    runner.online &&
+    runner.capabilities.includes("workbuddy") &&
+    (!settings.runnerId || runner.id === settings.runnerId)
+  );
+  if (!runners.length) {
+    throw new EngineUnavailableError("AI_ENGINE_RUNNER_OFFLINE", "没有在线且支持 CodeBuddy 的本人 Runner，请检查本机连接和 CodeBuddy 登录");
+  }
+  const choice = chooseEngineRunner(runners, owner, { ...settings, cliAdapter: "workbuddy" });
+  return {settings,choice};
+}
+
+/** 用任务负责人的 CodeBuddy Runner 生成一封首封邮件或跟进邮件。 */
+export async function personalizeEmail(candidate: { company: string; contact: string }, email: string, owner: SessionUser, senderContext: string, holiday = "", followUp = ""): Promise<{ subject: string; body: string }> {
+  const {settings,choice} = await marketingCodeBuddy(owner);
   const holidayHint = holiday
     ? `\n\n节日专题：${holiday}。这是一封节日祝福营销邮件，请在主题和正文中自然体现节日氛围，同时保留开发信的核心诉求（产品/合作、联系方式）。`
     : "";
-  const result = await runCliSummary(prompt + senderContext + holidayHint + followUp, { timeoutMs: 100_000, teamId });
-  const text = result.text.trim();
-  const subjectMatch = text.match(/^Subject:\s*(.+)$/m);
-  const subject = subjectMatch ? subjectMatch[1].trim() : `开发信 · ${candidate.company}`;
-  const body = text.replace(/^Subject:\s*.+\n*/m, "").trim() || text;
-  return { subject, body };
+  const writingPrompt = [
+    "Write one personalized B2B email in English, at most 180 words, using only the supplied recipient, sender and correspondence facts.",
+    'Return one JSON object with exactly this shape: {"subject":"Email subject","body":"Email body"}.',
+    "Use a single line for the subject. Keep paragraph breaks in the body as escaped JSON newlines. Never invent facts or promises.",
+    "Do not include HTML, Markdown fences, commentary, or an unsubscribe footer. The writing Skill may guide content and tone, while this JSON format always applies.",
+    "Recipient facts: " + JSON.stringify({ company: candidate.company, contact: candidate.contact, email }),
+    senderContext + holidayHint + followUp
+  ].join("\n\n");
+  const task = await enqueueEngineCliTask(
+    owner,
+    choice,
+    buildEmailCliPrompt(writingPrompt),
+    settings.cliTimeoutSeconds,
+    engineCliProfile(settings, "workbuddy")
+  );
+  // 自动化在后台执行，可以持续等 Runner 完成，不受浏览器 HTTP 请求超时影响。
+  const snapshot = await waitForEngineCliTask(owner, task.taskId, Math.min(settings.cliTimeoutSeconds * 1000, 86_400_000), 2_000);
+  if (!snapshot || snapshot.status !== "succeeded") {
+    throw new Error(snapshot?.errorMessage || `本机 Runner 写信任务未完成（${snapshot?.status || "状态不可用"}）`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(snapshot.resultText);
+  } catch {
+    throw new Error("本机 Runner 已完成，但返回内容不是有效的邮件 JSON；请检查 Runner 执行记录后重试");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).length !== 2) {
+    throw new Error("本机 Runner 必须返回只包含 subject 和 body 的邮件 JSON");
+  }
+  const fields = parsed as Record<string, unknown>;
+  const subject = typeof fields.subject === "string" ? fields.subject.trim() : "";
+  const body = typeof fields.body === "string" ? fields.body.trim() : "";
+  if (!subject || /[\r\n]/u.test(subject) || !body) {
+    throw new Error("本机 Runner 返回的邮件必须包含单行主题和正文");
+  }
+  return { subject: subject.slice(0, 160), body: body.slice(0, 12_000) };
 }

@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {formatMarketingEmail} from './marketing-email-format.mjs'
 
 const problem=(status,message)=>Object.assign(new Error(message),{status})
+export const geeksendStopLabels={unsubscribed:'客户已退订，已停止发信',complained:'客户已投诉，已停止发信'}
 
 export function geeksendMessageId(requestId,recipient) {
   return createHash('sha256').update(JSON.stringify([requestId,recipient])).digest('hex')+'@geeksend.local.invalid'
@@ -82,6 +83,14 @@ export async function configureGeeksendSending(pool,client) {
     PRIMARY KEY(team_id,owner_id,request_id),
     KEY by_queue(team_id,source,status,next_at), KEY by_completion(team_id,source,applied,status)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`)
+  await pool.query(`CREATE TABLE IF NOT EXISTS dsh_geeksend_events (
+    team_id VARCHAR(64) NOT NULL, owner_id VARCHAR(64) NOT NULL,
+    message_id VARCHAR(255) NOT NULL, recipient VARCHAR(254) NOT NULL, entity_id VARCHAR(120) NOT NULL DEFAULT '',
+    event_type ENUM('click','unsubscribed','complained') NOT NULL, event_key CHAR(64) NOT NULL,
+    content VARCHAR(2048) NOT NULL DEFAULT '', occurred_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (team_id,owner_id,event_key), KEY by_message (team_id,owner_id,message_id,occurred_at),
+    KEY by_stop (team_id,event_type,recipient,entity_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`)
   sending=createSendingRepository(pool,client)
   return sending
 }
@@ -156,6 +165,30 @@ function createSendingRepository(pool,client) {
     return row
   }
 
+  async function stopReason(teamId,recipients,entityId='') {
+    if(!recipients.length)return null
+    const [rows]=await pool.execute(`SELECT event_type FROM dsh_geeksend_events
+      WHERE team_id=? AND event_type IN ('unsubscribed','complained')
+      AND (recipient IN (${recipients.map(()=>'?').join(',')}) OR (?<>'' AND entity_id=?))
+      ORDER BY (event_type='complained') DESC LIMIT 1`,
+    [teamId,...recipients.map(email=>email.trim().toLowerCase()),entityId,entityId])
+    return rows[0]?.event_type || null
+  }
+
+  async function marketingStops(teamId){
+    const [rows]=await pool.execute(`SELECT DISTINCT recipient,entity_id,event_type FROM dsh_geeksend_events
+      WHERE team_id=? AND event_type IN ('unsubscribed','complained')`,[teamId])
+    const addresses=new Map(),entities=new Map()
+    for(const row of rows){
+      if(row.event_type==='complained' || !addresses.has(row.recipient))addresses.set(row.recipient,row.event_type)
+      if(row.entity_id && (row.event_type==='complained' || !entities.has(row.entity_id)))entities.set(row.entity_id,row.event_type)
+    }
+    return (email,entityId)=>{
+      const address=addresses.get(email.trim().toLowerCase()),entity=entities.get(entityId)
+      return address==='complained' || entity==='complained'?'complained':address || entity || null
+    }
+  }
+
   async function submit(owner,{requestId,source,sender,recipients,subject,body,replyEmail,context={}}) {
     if(!client)throw problem(503,'请先配置 Geeksend API 凭据')
     if(!recipients.length || recipients.length>10)throw problem(400,'Geeksend 每封邮件支持 1 至 10 个收件地址')
@@ -170,6 +203,16 @@ function createSendingRepository(pool,client) {
       if(prior?.payload_hash!==payloadHash)throw problem(409,'该发件编号已用于其他内容，请在发件结果中核对')
       return prior
     }
+    let stopped
+    try {stopped=await stopReason(owner.teamId,recipients,context.entityId)}
+    catch(error){
+      await pool.execute("DELETE FROM dsh_geeksend_sends WHERE team_id=? AND owner_id=? AND request_id=? AND status='submitting'",key)
+      throw error
+    }
+    if(stopped){
+      await pool.execute("DELETE FROM dsh_geeksend_sends WHERE team_id=? AND owner_id=? AND request_id=? AND status='submitting'",key)
+      throw Object.assign(problem(409,geeksendStopLabels[stopped]),{stopReason:stopped})
+    }
     const reject=(status,note)=>pool.execute(
       'UPDATE dsh_geeksend_sends SET status=?,note=?,next_at=NULL WHERE team_id=? AND owner_id=? AND request_id=?',
       [status,note,...key])
@@ -177,7 +220,7 @@ function createSendingRepository(pool,client) {
     try {
       const content=source==='marketing'?formatMarketingEmail(body):body
       result=await client.sendMail({emails:recipients,subject,content,sender:sender.email,
-        reply_email:replyEmail || sender.email,flag:requestId,is_trace_open:1})
+        reply_email:replyEmail || sender.email,flag:requestId,is_trace_open:1,is_trace_link:1})
     } catch(error) {
       await reject(error.rejected?'failed':'uncertain',error.rejected?'Geeksend 拒绝发送请求':'提交结果待核对，系统已暂停重发')
       return load(owner,requestId)
@@ -241,7 +284,7 @@ function createSendingRepository(pool,client) {
   }
 
   return {
-    configured:!!client, listAccounts, account, bind, submit, load, poll,
+    configured:!!client, listAccounts, account, bind, submit, load, poll, stopReason, marketingStops,
     async recent(owner,source) {
       const [rows]=await pool.execute(`SELECT * FROM dsh_geeksend_sends
         WHERE team_id=? AND owner_id=? AND source=? ORDER BY created_at DESC LIMIT 30`,

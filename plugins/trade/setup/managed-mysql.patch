@@ -1,0 +1,25 @@
+--- a/backend/src/mysql-binlog-guard.ts
++++ b/backend/src/mysql-binlog-guard.ts
+@@ -1,9 +1,9 @@
+ /**
+- * MySQL binlog 守卫：本项目要求数据库必须关闭 binlog（log_bin = OFF）。
++ * 自管 MySQL 默认要求关闭 binlog。托管实例可以显式允许开启。
+  *
+  * MySQL 8.0 起 binlog 默认开启，只能在 mysqld 启动参数里关闭（--disable-log-bin / skip-log-bin），
+  * 应用连上之后改不了。所以这里只做「检查」：
+- *   - 生产环境（NODE_ENV=production）发现开启 → 抛错，拒绝启动，把修复方法写进错误信息；
++ *   - 生产环境默认拒绝启动，托管实例可用 DSH_MYSQL_ALLOW_BINLOG=true 接受开启的 binlog；
+  *   - 开发 / 测试环境 → 只打印警告，不影响本机开发。
+  *
+  * 项目自身不会开启 binlog，也不依赖 binlog（没有复制、没有基于 binlog 的备份或同步）。
+@@ -40,6 +40,10 @@
+   const warn = options.warn ?? ((message: string) => console.warn(message));
+   const status = await readBinlogStatus(pool);
+   if (!status.logBin) return status;
++  if (env.DSH_MYSQL_ALLOW_BINLOG === "true") {
++    warn(`[GoodJob] MySQL binlog 已开启（MySQL ${status.version}），已按托管数据库配置继续启动。`);
++    return status;
++  }
+   const message = `MySQL binlog 处于开启状态（log_bin=ON，MySQL ${status.version}），本项目要求关闭。${BINLOG_DISABLED_HINT}`;
+   if (env.NODE_ENV === "production") throw new Error(message);
+   warn(`[GoodJob][警告] ${message}`);

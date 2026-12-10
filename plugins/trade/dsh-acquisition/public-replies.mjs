@@ -96,8 +96,9 @@ export function selectPublicReply(entries, decisionFor) {
 
 /** Read replies from the separate Mail Center database using matching headers or a delivery ledger match. */
 export async function readMailCenterReplies(pool,teamId) {
-  const query = async withPreview => (await pool.execute(`SELECT l.team_id,l.owner_id,l.entity_id,l.entity_type,l.message_id,
-    l.recipient,l.replied_at,m.sent_at AS inbound_at${withPreview?',m.message_id AS inbound_id,m.subject AS inbound_subject,m.snippet AS inbound_excerpt':''}
+  const query = async preview => (await pool.execute(`SELECT l.team_id,l.owner_id,l.entity_id,l.entity_type,l.message_id,
+    l.recipient,l.replied_at,m.sent_at AS inbound_at${preview!== 'none' ? ',m.message_id AS inbound_id,m.subject AS inbound_subject,' +
+      (preview==='body' ? "COALESCE(NULLIF(LEFT(m.body_text,4000),''),m.snippet)" : 'm.snippet') + ' AS inbound_excerpt' : ''}
     FROM mail_center.outbound_email_logs l
     LEFT JOIN mail_center.mail_center_messages m ON m.team_id=l.team_id AND m.owner_id=l.owner_id
       AND m.direction='inbound' AND m.folder_kind='inbox' AND LOWER(m.from_address)=LOWER(l.recipient)
@@ -106,11 +107,15 @@ export async function readMailCenterReplies(pool,teamId) {
     WHERE l.team_id=? AND l.message_id<>'' AND COALESCE(l.dispatch_status,'sent')='sent'
       AND (l.replied_at IS NOT NULL OR m.sent_at IS NOT NULL)`,[teamId]))[0]
   let rows
-  try { rows=await query(true) }
+  try { rows=await query('body') }
   catch (error) {
     if (error.code==='ER_NO_SUCH_TABLE') return []
     if (error.code!=='ER_COLUMNACCESS_DENIED_ERROR') throw error
-    rows=await query(false)
+    try { rows=await query('snippet') }
+    catch (fallbackError) {
+      if (fallbackError.code!=='ER_COLUMNACCESS_DENIED_ERROR') throw fallbackError
+      rows=await query('none')
+    }
   }
   return rows.map(row=>{
     const log={teamId:row.team_id,ownerId:row.owner_id,entityId:row.entity_id,entityType:row.entity_type,

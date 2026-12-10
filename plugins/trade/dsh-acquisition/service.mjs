@@ -17,7 +17,7 @@ export function localService(home, config, pool) {
   async function start() {
     try { await pool.query('SELECT 1') }
     catch (err) {
-      if (err.code !== 'ECONNREFUSED') throw err
+      if (err.code !== 'ECONNREFUSED' || config.env.DSH_MYSQL_ALLOW_BINLOG === 'true') throw err
       await exec(config.mysqld || 'mysqld', ['--no-defaults','--daemonize','--bind-address=127.0.0.1',
         '--port=' + new URL(config.env.DATABASE_URL).port, '--socket='+join(home,'mysql.sock'),
         '--pid-file='+join(home,'mysql.pid'),'--datadir='+join(home,'mysql'),'--log-error='+join(home,'mysql.log'),

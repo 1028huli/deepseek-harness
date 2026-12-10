@@ -49,9 +49,10 @@ def prepare():
                 staging.rename(runtime)
         if not marker.is_file() or marker.read_text() != digest:
             raise RuntimeError(f'Back up and move {runtime} before extracting the updated sources.')
-        patch = plugin / 'runtime.patch'
-        if patch.is_file():
-            apply_runtime_patch(runtime, patch)
+        for patch in (ROOT / 'setup' / 'managed-mysql.patch', plugin / 'runtime.patch',
+                      plugin / 'admin' / 'runtime.patch'):
+            if patch.is_file():
+                apply_runtime_patch(runtime, patch)
         # Tracked plugin-specific overrides survive runtime regeneration and take
         # precedence over the shared source archive for owned plugin features.
         overrides = plugin / 'backend'
@@ -60,7 +61,7 @@ def prepare():
                 if not source.is_file():
                     continue
                 relative = source.relative_to(overrides)
-                target = runtime / relative
+                target = runtime / 'backend' / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target)
         npm = ['ci', '--include=dev', '--no-audit', '--no-fund', '--prefer-offline']

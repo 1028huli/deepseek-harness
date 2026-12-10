@@ -375,6 +375,7 @@ function renderSentEmail(body,log,touchpoints){
         const excerpt=(item.content?.trim() || item.subject || '').replace(/\s+/g,' ')
         if(excerpt && excerpt!==log.subject) row.append(node('p',excerpt.length>240?excerpt.slice(0,240)+'…':excerpt))
       }
+      if(kind==='click' && item.content)row.append(node('p',item.content))
       timeline.append(row)
     }
     events.append(timeline)
@@ -394,15 +395,25 @@ async function openSentEmail(messageId,openedAt){
   body.scrollTop=0
   if(!modal.open) modal.showModal()
   try{
-    const response=await fetch('/local-acquisition/api/outbound-emails/'+encodeURIComponent(messageId),{cache:'no-store',signal:request.signal})
+    const path=encodeURIComponent(messageId)
+    const options={cache:'no-store',signal:request.signal}
+    const geeksend=/^[a-f0-9]{64}@geeksend\.local\.invalid$/.test(messageId)
+    const [response,tracking]=await Promise.all([
+      fetch('/local-acquisition/api/outbound-emails/'+path,options),
+      geeksend ? fetch('/local-acquisition/message-events/'+path,options) : null
+    ])
     const data=await response.json()
     if(!response.ok) throw Error(data.message||'发信详情读取失败')
     const events=data.touchpoints||[]
+    if(tracking?.ok)events.push(...(await tracking.json()).events)
     if(openedAt && !events.some(item=>item.eventType==='open')){
       events.push({eventType:'open',occurredAt:openedAt})
-      events.sort((left,right)=>(right.occurredAt||'').localeCompare(left.occurredAt||''))
     }
-    if(modal.open && !request.signal.aborted) renderSentEmail(body,data.log||{},events)
+    events.sort((left,right)=>(right.occurredAt||'').localeCompare(left.occurredAt||''))
+    if(modal.open && !request.signal.aborted){
+      renderSentEmail(body,data.log||{},events)
+      if(tracking && !tracking.ok)body.append(node('p','暂时无法读取 Geeksend 点击记录','email-detail-note'))
+    }
   }catch(error){
     if(request.signal.aborted || !modal.open) return
     const notice=node('p',error.message||'发信详情读取失败')

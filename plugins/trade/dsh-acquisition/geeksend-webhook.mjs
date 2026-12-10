@@ -4,15 +4,17 @@ import { geeksendMessageId } from './geeksend-sending.mjs'
 
 const problem=(status,message)=>Object.assign(new Error(message),{status})
 const digest=value=>createHash('sha256').update(value).digest()
+const eventTypes={opened:'open',clicked:'click',unsubscribed:'unsubscribed',complained:'complained'}
 
-/** Correlate an opened callback with one local send and one of its original recipients. */
-export async function recordGeeksendOpen(pool,owner,payload){
+/** Match a callback to one local send and one of its original recipients. */
+export async function recordGeeksendEvent(pool,owner,payload){
   if(!payload || typeof payload!=='object' || Array.isArray(payload))throw problem(400,'无效的回调格式')
   const event=payload.data && typeof payload.data==='object' && !Array.isArray(payload.data) ? payload.data : payload
   const object=payload.event_object || event.event_object
-  const action=payload.event_action || event.event_action
-  if((object && object!=='campaign_email') || (action && action!=='opened'))return
-  const email=String(event.email ?? event.recipient ?? '').trim().toLowerCase()
+  const action=payload.event_action || event.event_action || event.type || payload.type
+  if((object && object!=='campaign_email') || typeof action!=='string' || !Object.hasOwn(eventTypes,action))return
+  const kind=eventTypes[action]
+  const email=String(event.to_email ?? event.email ?? event.recipient ?? '').trim().toLowerCase()
   if(!email || emailAddresses(email)[0]!==email)throw problem(422,'回调缺少收件邮箱')
 
   const lookup=[]
@@ -30,19 +32,31 @@ export async function recordGeeksendOpen(pool,owner,payload){
     lookup.push(column+'=?')
     values.push(String(value))
   }
-  if(!lookup.length)throw problem(422,'回调缺少发件编号')
-  const [matches]=await pool.execute(`SELECT request_id FROM dsh_geeksend_sends
-    WHERE team_id=? AND owner_id=? AND ${lookup.join(' AND ')}
+  const addressOnly=lookup.length===0
+  if(addressOnly && (kind==='open' || kind==='click'))throw problem(422,'回调缺少发件编号')
+  const [matches]=await pool.execute(`SELECT request_id,context FROM dsh_geeksend_sends
+    WHERE team_id=? AND owner_id=? ${addressOnly?'':'AND '+lookup.join(' AND ')}
       AND status IN ('sending','sent','partial','uncertain') AND JSON_CONTAINS(recipients,JSON_QUOTE(?))
-    LIMIT 2`,[owner.teamId,owner.id,...values,email])
+    LIMIT ${addressOnly?1:2}`,[owner.teamId,owner.id,...values,email])
   if(matches.length!==1)throw problem(422,'回调无法关联到唯一的收件记录')
-  await pool.execute(`INSERT INTO dsh_geeksend_opens (team_id,owner_id,message_id,opened_at)
-    VALUES (?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE opened_at=opened_at`,
-    [owner.teamId,owner.id,geeksendMessageId(matches[0].request_id,email)])
+  const [match]=matches
+  const messageId=addressOnly?'':geeksendMessageId(match.request_id,email)
+  if(kind==='open'){
+    await pool.execute(`INSERT INTO dsh_geeksend_opens (team_id,owner_id,message_id,opened_at)
+      VALUES (?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE opened_at=opened_at`,[owner.teamId,owner.id,messageId])
+    return
+  }
+  const eventKey=digest(JSON.stringify([kind,messageId,Object.entries(event).sort(([a],[b])=>a.localeCompare(b))])).toString('hex')
+  const rawLink=event.url ?? event.link_url ?? event.link ?? event.clicked_url ?? event.target_url
+  const link=kind==='click' && typeof rawLink==='string' && /^https?:\/\//i.test(rawLink) ? rawLink.slice(0,2048) : ''
+  await pool.execute(`INSERT INTO dsh_geeksend_events
+    (team_id,owner_id,message_id,recipient,entity_id,event_type,event_key,content,occurred_at)
+    VALUES (?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE occurred_at=occurred_at`,
+    [owner.teamId,owner.id,messageId,email,addressOnly?'':match.context?.entityId || '',kind,eventKey,link])
 }
 
-/** Expose only the configured callback path. Geeksend supplies the secret as part of the URL. */
-export function geeksendOpenWebhook({pool,owner,path,secret,ready,logError}){
+/** Verify the callback URL secret before answering reachability checks or handling an event. */
+export function geeksendWebhook({pool,owner,path,secret,ready,logError}){
   const expected=digest(secret)
   return async (req,res)=>{
     res.setHeader('Cache-Control','no-store')
@@ -51,7 +65,10 @@ export function geeksendOpenWebhook({pool,owner,path,secret,ready,logError}){
       if(!pathname.startsWith(path+'/') || !timingSafeEqual(digest(pathname.slice(path.length+1)),expected)){
         res.writeHead(404).end();return
       }
-      if(req.method!=='POST'){res.writeHead(405,{Allow:'POST'}).end();return}
+      if(req.method==='GET' || req.method==='HEAD'){
+        res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'}).end(req.method==='GET'?'OK':undefined);return
+      }
+      if(req.method!=='POST'){res.writeHead(405,{Allow:'GET, HEAD, POST'}).end();return}
       const type=String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase()
       if(type!=='application/json' && type!=='application/x-www-form-urlencoded')throw problem(415,'不支持的回调格式')
       let bytes=0
@@ -66,7 +83,7 @@ export function geeksendOpenWebhook({pool,owner,path,secret,ready,logError}){
       try{payload=type==='application/json'?JSON.parse(body):Object.fromEntries(new URLSearchParams(body))}
       catch(error){throw problem(400,error instanceof SyntaxError?'无效的回调内容':'回调解析失败')}
       await ready()
-      await recordGeeksendOpen(pool,owner,payload)
+      await recordGeeksendEvent(pool,owner,payload)
       res.writeHead(204).end()
     }catch(error){
       if(!error.status)logError(error.code || error.name)

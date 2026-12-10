@@ -67,11 +67,12 @@ export function marketingDrafts(home) {
         }
       })
     },
-    saveReplyDecision(id,verdict,{manual=false}={}) {
+    saveReplyDecision(id,verdict,{manual=false,evidence}={}) {
       if(!['human','automatic','needs_review'].includes(verdict))throw invalid('无效的回复判断')
       const current=state.replyDecisions?.[id]
-      if(current && (!manual || current.manual))return current
-      const decision = {verdict,manual,at:new Date().toISOString()}
+      if (current?.manual) return current
+      if (current && !manual && (current.verdict!=='needs_review' || !evidence || current.evidence===evidence)) return current
+      const decision = {verdict,manual,evidence,at:new Date().toISOString()}
       return commit(next=>{
         next.replyDecisions ||= {}
         next.replyDecisions[id]=decision

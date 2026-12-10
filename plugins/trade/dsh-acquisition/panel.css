@@ -162,6 +162,7 @@ tr.public-row td:nth-child(5){white-space:normal;min-width:125px}
 .email-detail-event-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
 .email-detail-event-head strong{font-weight:500}
 .email-detail-timeline p{margin:4px 0 0;color:var(--muted);line-height:1.5}
+.email-detail-timeline li[data-kind=click] p{overflow-wrap:anywhere}
 @media(max-width:480px){.email-detail-header,.email-detail-body{padding-inline:14px}}
 @media(prefers-color-scheme:dark){
   .email-detail-badges .ot-status.pending{background:#47371d;color:#f5d694}

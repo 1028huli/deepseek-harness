@@ -5,7 +5,7 @@ import { join, extname } from 'node:path'
 import mysql from 'mysql2/promise'
 import { readPipeline, updateFollowup } from './pipeline.mjs'
 import { geeksendCredentials } from './email-verification.mjs'
-import { geeksendOpenWebhook } from './geeksend-webhook.mjs'
+import { geeksendWebhook } from './geeksend-webhook.mjs'
 
 export const inject = ['webServer']
 const prefix = '/local-acquisition'
@@ -25,7 +25,7 @@ export function apply(ctx, options={}) {
   const webhookSecret=(config.env.GEEKSEND_WEBHOOK_SECRET || process.env.GEEKSEND_WEBHOOK_SECRET || '').trim()
   if(/^[A-Za-z0-9_-]{32,128}$/.test(webhookSecret)){
     const path=prefix+'/webhooks/geeksend/opened'
-    const handler=geeksendOpenWebhook({pool,owner:{id:owner,teamId:team},path,secret:webhookSecret,
+    const handler=geeksendWebhook({pool,owner:{id:owner,teamId:team},path,secret:webhookSecret,
       ready:service.ready,logError:code=>ctx.logger.warn('Geeksend webhook storage failed: '+code)})
     ctx.effect(()=>ctx.webServer.register({path,kind:'prefix',auth:'anonymous',handler}))
   }
@@ -39,6 +39,15 @@ export function apply(ctx, options={}) {
         const url=new URL(req.url,'http://local.invalid')
         const path=url.pathname
         const target=path.slice(prefix.length)
+        const messageId=/^\/message-events\/([a-f0-9]{64}(?:%40|@)geeksend\.local\.invalid)$/.exec(target)?.[1]
+        if (messageId && req.method==='GET') {
+          await service.ready()
+          const [events]=await pool.execute(`SELECT event_type AS eventType,content,occurred_at AS occurredAt
+            FROM dsh_geeksend_events WHERE team_id=? AND owner_id=? AND message_id=? AND event_type='click'
+            ORDER BY occurred_at DESC LIMIT 100`,[team,owner,decodeURIComponent(messageId)])
+          res.setHeader('Content-Type','application/json; charset=utf-8')
+          res.end(JSON.stringify({events}));return
+        }
         if(api.test(target)) {
           if (!['GET','HEAD'].includes(req.method) && req.headers['x-acquisition-edit']!=='1') throw error(403,'请求无效')
           await service.proxy(req,res,target+url.search);return
