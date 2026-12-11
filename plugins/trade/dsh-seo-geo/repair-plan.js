@@ -1,6 +1,8 @@
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 
+export const descriptionTag = (description) => '<meta name="description" content="' + escapeHtml(description.trim()) + '">'
+
 function publicUrl(value) {
   try {
     const url = new URL(value)
@@ -88,12 +90,9 @@ export function repairPlan(url, finding, pageFindings = []) {
   }
   if (code === 'description') return {
     steps: [
-      '在这个页面的 SEO 设置里找到「页面描述 / Meta description」。若直接维护 HTML，在该页面的 <head> 中添加下面的标签。',
-      (title ? '该页当前标题为「' + title + '」。' : '') + '用一两句写清页面提供的具体内容和适用对象，优先采用页面已有的产品、服务或用途。将示例中的文字换成该页摘要。',
-      '保存并发布；如果主题或 SEO 插件已输出空的 description，请修正原字段，避免输出两个描述标签。',
+      '将上方生成的摘要复制到该页面的「页面描述 / Meta description」字段。若直接维护 HTML，复制对应标签并放在该页的 <head>。',
+      (title ? '报告中的页面标题为「' + title + '」。' : '') + '核对描述是否准确概括本页，再保存与发布。主题若已输出空字段，请修改原字段。',
     ],
-    snippet: '<meta name="description" content="请换成此页面独有、与可见内容相符的摘要">',
-    snippetLabel: 'HTML 模板 · 发布前替换摘要文字',
     verify: '复查时页面应输出一个非空、准确的 description。Google 最终显示的摘要可能随查询变化。',
     reference: ['Google 页面摘要指南', 'https://developers.google.com/search/docs/appearance/snippet'],
   }

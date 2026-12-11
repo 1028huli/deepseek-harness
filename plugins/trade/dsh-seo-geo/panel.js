@@ -1,5 +1,5 @@
 import { researchPanel } from './research-panel.js'
-import { repairPlan } from './repair-plan.js'
+import { descriptionTag, repairPlan } from './repair-plan.js'
 
 const base = '/local-seo-geo'
 const labels = {
@@ -107,8 +107,68 @@ export function mount(host, openSkillDraft) {
   }
   const research = researchPanel(call)
 
+  function descriptionEditor(issue) {
+    const area = el('section', null, 'seo-description-editor')
+    area.append(el('h3', '建议描述'))
+    const message = el('p', '')
+    message.setAttribute('role', 'status')
+    const editor = el('textarea')
+    editor.rows = 3
+    editor.setAttribute('aria-label', '可编辑的页面描述')
+    editor.hidden = true
+    const source = el('p', '')
+    const choices = el('div', null, 'actions')
+    const copy = (label, text) => button(label, async () => {
+      if (!editor.value.trim()) return
+      try {
+        await navigator.clipboard.writeText(text())
+        message.textContent = '已复制'
+      } catch {
+        if (label === '复制 HTML') {
+          const markup = el('textarea')
+          markup.rows = 2
+          markup.readOnly = true
+          markup.setAttribute('aria-label', '可手动复制的 HTML')
+          markup.value = text()
+          area.querySelector('[readonly]')?.remove()
+          area.append(markup)
+          markup.select()
+        } else editor.select()
+        message.textContent = '已选中，可手动复制。'
+      }
+    })
+    const plain = copy('复制描述', () => editor.value.trim())
+    const html = copy('复制 HTML', () => descriptionTag(editor.value))
+    function sync() { plain.disabled = html.disabled = !editor.value.trim() }
+    sync()
+    editor.oninput = sync
+    const retry = button('重新读取页面', () => refresh())
+    async function refresh() {
+      message.textContent = '正在读取页面正文并生成描述…'
+      retry.disabled = true
+      try {
+        const result = await call('/suggest-description', issue)
+        if (!area.isConnected || !repair.open) return
+        editor.value = result.description
+        editor.hidden = false
+        const type = { home: '首页', products: '产品列表页', product: '产品详情页', page: '内容页' }[result.kind]
+        source.textContent = '来源：' + result.url + ' · ' + type
+        message.textContent = ''
+        sync()
+      } catch (error) {
+        if (area.isConnected && repair.open) message.textContent = error.message
+        editor.hidden = false
+      } finally { retry.disabled = false }
+    }
+    choices.append(plain, html, retry)
+    area.append(message, source, editor, choices)
+    return { area, refresh }
+  }
+
   function showRepair(run, row, finding, task) {
     const plan = repairPlan(row.url, finding, row.findings)
+    const issue = { runId: run.id, url: row.url, code: finding.code }
+    const description = finding.code === 'description' ? descriptionEditor(issue) : null
     const heading = el('header')
     const title = el('h2', '修复「' + (labels[finding.code] || finding.code) + '」')
     title.id = 'seo-repair-title'
@@ -119,7 +179,7 @@ export function mount(host, openSkillDraft) {
     steps.append(...plan.steps.map((step) => el('li', step)))
     const feedback = el('p', '', 'notice')
     feedback.setAttribute('role', 'status')
-    repair.replaceChildren(heading, details, el('h3', '怎么改'), steps)
+    repair.replaceChildren(heading, details, ...(description ? [description.area] : []), el('h3', '怎么改'), steps)
     if (plan.snippet) {
       const box = el('textarea')
       box.readOnly = true
@@ -150,7 +210,6 @@ export function mount(host, openSkillDraft) {
       repair.append(reference)
     }
     const actions = el('footer', null, 'actions')
-    const issue = { runId: run.id, url: row.url, code: finding.code }
     async function runAction(path, after) {
       if (busy) return
       busy = true
@@ -180,6 +239,7 @@ export function mount(host, openSkillDraft) {
     }), 'primary'))
     repair.append(el('p', '在官网后台或代码里应用修改，发布后回到这里复查。'), feedback, actions)
     repair.showModal()
+    if (description) void description.refresh()
   }
 
   function showSkills(site) {

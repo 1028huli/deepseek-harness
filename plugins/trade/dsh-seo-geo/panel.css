@@ -81,3 +81,6 @@ textarea {
 .seo-repair-steps li + li { margin-top: 8px; }
 .seo-repair-code { display: block; width: 100%; font: 13px/1.5 ui-monospace, monospace; }
 .seo-repair-dialog footer { justify-content: flex-end; }
+.seo-description-editor { display: grid; gap: 8px; }
+.seo-description-editor textarea { width: 100%; }
+.seo-description-editor p:empty { display: none; }

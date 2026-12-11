@@ -16,7 +16,7 @@ pnpm dsh web
 
 ## Use
 
-Add a public company website and start an audit. The report shows the results and evidence for each page. Choose **Fix now** on a finding to review steps and applicable code for that page. After publishing the fix, recheck the page or save a repair task for later. A task reaches verified status once the same check passes on a recheck. Past reports remain available, and audits continue after the panel closes. The plugin stores its data in `$DSH_HOME/seo-geo/seo-geo.sqlite`. The default DSH data directory is `~/.dsh`.
+Add a public company website and start an audit. The report shows the results and evidence for each page. Choose **Fix now** on a finding to review steps and applicable code for that page. After publishing the fix, recheck the page or save a repair task for later. A task reaches verified status once the same check passes on a recheck. The **Page description** repair view reloads the page’s public HTML and uses its body text to generate an editable summary. Copy it as plain text or as an HTML tag. Past reports remain available, and audits continue after the panel closes. The plugin stores its data in `$DSH_HOME/seo-geo/seo-geo.sqlite`. The default DSH data directory is `~/.dsh`.
 
 An audit covers the entry page and up to nine more pages on the same site. The plugin discovers URLs from the default sitemap, sitemaps declared in `robots.txt`, and sitemap indexes. It adds internal links from the home page when it needs more samples. Each run reads up to five sitemaps. Checks use the HTML returned by the server. The crawl policy comes from `robots.txt`. Check the site logs to see actual crawler access. JSON-LD checks use parsed data, and hreflang checks validate declaration format and look for duplicates.
 

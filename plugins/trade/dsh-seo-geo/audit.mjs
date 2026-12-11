@@ -234,7 +234,7 @@ function internalLinks(page, site) {
   })
 }
 
-export async function runAudit({ site, target, signal, save, already }) {
+function auditReader(site, signal) {
   const start = websiteUrl(site)
   const addresses = new Map()
   const safeFetch = async (url, admit) => {
@@ -263,7 +263,17 @@ export async function runAudit({ site, target, signal, save, already }) {
     const ownRule = robotDecision(robots.groups, 'DSH-SEO-Audit', url.pathname + url.search)
     if (ownRule && !ownRule.allow) throw new Error('本插件被 robots.txt 限制 · Disallow: ' + ownRule.value)
   }
+  return { start, safeFetch, robotsFor, admit }
+}
 
+/** Read one previously discovered public page using the same rules as an audit. */
+export async function readAuditPage(site, target, signal) {
+  const { safeFetch, admit } = auditReader(site, signal)
+  return safeFetch(target, admit)
+}
+
+export async function runAudit({ site, target, signal, save, already }) {
+  const { start, safeFetch, robotsFor, admit } = auditReader(site, signal)
   const first = target || start.href
   const home = await safeFetch(first, admit)
   const homepage = new URL(home.url || first)

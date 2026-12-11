@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { runAudit, websiteUrl } from './audit.mjs'
+import { suggestDescription } from './page-description.mjs'
 import { researchWorkspace } from './research-store.mjs'
 import { listSeoSkills, registerSeoSkills, seoSkillDraft } from './skills.mjs'
 
@@ -222,6 +223,16 @@ export function apply(ctx) {
             const { run, url, finding } = issueFromReport(body)
             const task = stmt('SELECT id FROM tasks WHERE site_id = ? AND url = ? AND code = ?').get(run.site_id, url, finding.code)
             return json(202, queue(run.site_id, url, task?.id ?? null))
+          }
+          if (path === '/suggest-description') {
+            if (body.code !== 'description') throw invalid('此操作只适用于页面描述')
+            const { run, url } = issueFromReport(body)
+            const site = stmt('SELECT url FROM sites WHERE id = ?').get(run.site_id)
+            try {
+              return json(200, await suggestDescription(site.url, url, AbortSignal.timeout(20_000)))
+            } catch (error) {
+              throw invalid(error.name === 'TimeoutError' ? '读取页面超时，请重试' : error.message, 422)
+            }
           }
           if (path === '/recheck') {
             const task = stmt('SELECT * FROM tasks WHERE id = ?').get(String(body.id || ''))
