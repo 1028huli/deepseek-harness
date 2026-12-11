@@ -809,7 +809,7 @@ async function reload() {
   }
   if (area === 'account') {
     await renderAccount(version)
-    if (data.actor.role === 'super_admin' && version === renderVersion)
+    if (data.actor.role === 'super_admin' && !data.apiClient && version === renderVersion)
       await renderArkKeys(version, data.actor)
     return
   }
@@ -841,7 +841,7 @@ async function reload() {
             await reload()
           }),
           button('配置模型', async () => {
-            if (window.parent !== window) {
+            if (window.parent !== window && !data.apiClient) {
               window.parent.postMessage({ type: 'trade-admin:open-company-models', companyId: t.id }, window.location.origin)
               return
             }
@@ -849,12 +849,12 @@ async function reload() {
             platformModels = true
             await reload()
           }),
-          button('火山技能密钥', async () => {
+          ...(!data.apiClient ? [button('火山技能密钥', async () => {
             selected = t.id
             platformModels = false
             area = 'companyArk'
             await reload()
-          }),
+          })] : []),
           button('调整名额', () =>
             form('调整人数上限 · ' + t.name, [seatField(t.seatLimit)], (d) =>
               api('companies/' + t.id + '/seats', 'PATCH', { seatLimit: Number(d.seatLimit) }),

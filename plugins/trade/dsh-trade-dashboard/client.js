@@ -56,9 +56,9 @@ window.__ModuleLoader__.load({
                 import('/local-trade-dashboard/panel.js'),
                 fetch('/trade-admin/api/account',{cache:'no-store',signal:lifetime.signal}),
               ])
-              let role
+              let role, apiClient
               if (account.ok && account.headers.get('content-type')?.startsWith('application/json')) {
-                role = (await account.json()).role
+                ({role,apiClient} = await account.json())
               } else if (!account.ok && ![401,404].includes(account.status)) {
                 throw Error('Workplace account could not be loaded')
               }
@@ -69,14 +69,14 @@ window.__ModuleLoader__.load({
                 return
               }
               const workspace = role === 'admin' ? '/trade-admin/company' : '/trade-admin/workspace'
-              stop = mount(element,text,(target,signal)=>{
+              stop = mount(element,text,apiClient ? openTarget : (target,signal)=>{
                 if (signal.aborted) return
                 const query = target.type === 'customer'
                   ? new URLSearchParams({section:'dashboard',customer:target.id})
                   : new URLSearchParams({section:target.type === 'customers' ? 'customers' : 'runs'})
                 window.location.assign(workspace+'?'+query)
               },{
-                companyMail:true,
+                companyMail:!apiClient,
                 askAssistant:askCompanyAssistant,
                 async readSummary(signal) {
                   const response = await fetch('/trade-admin/api/business/dashboard',{cache:'no-store',signal})
