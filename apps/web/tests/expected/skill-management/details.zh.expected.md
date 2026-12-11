@@ -1,0 +1,10 @@
+- dialog "库存核对":
+  - heading "库存核对" [level=2]
+  - button "关闭"
+  - paragraph: 根据附件核对库存差异。
+  - paragraph:
+    - text: 技能标识 ·
+    - code: inventory-example
+  - paragraph: 技能来源 · 个人
+  - paragraph: {{cwd}}/.dsh-home/skills/inventory-example/SKILL.md
+  - button "卸载"

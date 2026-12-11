@@ -11,6 +11,8 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: the ctx.modules Context merge.
 import type {} from '@deepseek-ai/dsh-client-modules/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
+import type { PluginNavigationConfig } from '../navigation-config.ts'
 // Type-only: the root `main` keyed slot the page registers into, declared by
 // ui-layout with the panel id brand, and the `sidebar.panellist` list the
 // entry registers into, declared by ui-sidebar.
@@ -94,8 +96,10 @@ export const inject = ['slots', 'locale', 'remote', 'remote.pluginManager', 'rem
  * opens, and keep it current on the Host's change events, while the current
  * Peer may list the installed bundles.
  * @param ctx - the browser plugin context.
+ * @param config - synced navigation settings for this deployment.
  */
-export function apply(ctx: ClientContext): void {
+export function apply(ctx: ClientContext, config?: SyncedConfig<PluginNavigationConfig>): void {
+  const dedicated = () => config?.dedicatedNavigation.get() ?? false
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-plugin-manager: dictionaries')
   const t = ctx.locale.bind(NS)
   installPluginReference(ctx, t)
@@ -174,8 +178,8 @@ export function apply(ctx: ClientContext): void {
         },
       })
       yield () => { void disposeNavigation() }
-      // Settings lists one entry that leads here.
-      yield ctx.slots.inject('settings.section', () => ctx.slots.register({
+      // Settings may provide a shortcut to the existing sidebar destination.
+      if (!dedicated()) yield ctx.slots.inject('settings.section', () => ctx.slots.register({
         name: 'settings.section',
         id: PANEL_ID,
         order: 15,
@@ -187,7 +191,7 @@ export function apply(ctx: ClientContext): void {
       name: 'sidebar.panellist',
       id: PANEL_ID,
       order: 0,
-      label: () => t('panel'),
+      label: () => t(dedicated() ? 'settingsEntry' : 'panel'),
       locale: NS,
     }, PluginsPanelIcon))
   })

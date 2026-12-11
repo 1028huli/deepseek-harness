@@ -29,7 +29,7 @@ kind: "package-reference"
 
 分区标题与说明在提供商列表上方组成一组。模型展开字段的组间距大于标签与控件间距，模型列表操作沿用统一的控件圆角尺度。
 
-保存凭据或自定义提供方时保留已选模型。用户可在 composer 中选择可用模型。
+保存凭据或自定义提供方时保留已选模型。用户可在 composer 中选择可用模型。 从「添加自定义配置」打开页面时，直接显示自定义模型 API 表单。
 
 提供方列表中 DeepSeek 账号排第一，DeepSeek API 排第二；第三方提供方保留目录中的相对顺序。
 
@@ -40,6 +40,8 @@ kind: "package-reference"
 应用设置并关闭编辑器后，当前提供商、settings 与凭据快照就绪时才显示保存状态。打开任一行的编辑器、添加提供商和打开移除确认都会等待该刷新。新打开的 Models 区域或页面加载失败后的重试会等到 ready 快照后才挂载编辑器。后台刷新期间，只要编辑器仍挂载，已打开的草稿就会保留用户的修改；页面加载失败或提供商被移除可能关闭编辑器。
 
 Host 配置 `credentialOnboarding` 默认为 `true`。Electron preload 标记会抑制自动凭证引导和 Web 欢迎须知；模型设置页与显式 API Key 编辑仍然可用。[账号插件](../ui-settings-account/README.zh.md#desktop-onboarding)负责 Desktop 引导。其他原生壳可以通过 `credentialOnboarding: false` 仅禁用凭证步骤。该字段是 volatile 字段，经插件的[同步 Config](../modules/README.zh.md#synced-plugin-configuration) 送达浏览器：修改决定尚未挂载的凭证步骤是否自动打开，已挂载的步骤保留其决定，因此已打开的步骤不会被收回。浏览器未收到值时使用 `true`。该字段是配置，不是持久化的完成标记。
+
+托管部署在激活本插件时设置 `managedProviders: true`，并在浏览器提供 `managedModelSettings` 服务。员工可以查看公司和个人模型。平台管理员在「我的模型」管理自己的提供商和默认模型，选择公司后可以管理该公司的共享模型和默认模型。两个界面都复用内联「自定义模型 API」编辑器，通过该服务保存。托管分区不显示 profile 提供商和 DeepSeek 首次配置。
 
 ### API 密钥
 

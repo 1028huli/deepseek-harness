@@ -492,6 +492,24 @@ export class SkillRegistry extends Service {
   }
 
   /**
+   * List all installations visible to a management view, including lower-priority copies.
+   * @param options - project directory, preset scope and cancellation signal.
+   * @returns provider summaries before same-name selection and discovery completeness.
+   */
+  async inventory(options: SkillViewOptions = {}): Promise<SkillInventorySnapshot> {
+    const skills: SkillInventorySnapshot['skills'] = []
+    let complete = true
+    for (const layer of [this.layers.global, ...this.layers.chainLayers(options.scope)]) {
+      const result = await this.listLayerCandidates(layer, options)
+      if (!result.cacheable) complete = false
+      for (const { candidate } of result.entries) {
+        skills.push({ ...toSummary(candidate), ...candidate.metadata && { metadata: candidate.metadata } })
+      }
+    }
+    return { skills, complete }
+  }
+
+  /**
    * Load and validate the winning candidate, passing its opaque discovery locator back to the
    * provider. Cancellation is rechecked after selection, including cache hits, and raced against
    * loading so an uncooperative provider cannot hang the caller.
@@ -869,3 +887,8 @@ function errorMessage(error: unknown): string {
 }
 
 export default SkillRegistry
+
+/** Owner inventory retains each copy's provider metadata for presentation. */
+export interface SkillInventorySnapshot extends SkillCatalogSnapshot {
+  readonly skills: (SkillSummary & Pick<SkillCandidate, 'metadata'>)[]
+}

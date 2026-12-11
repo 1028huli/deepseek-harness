@@ -11,6 +11,7 @@
     "src/css-modules.d.ts"
   ],
   "references": [
+    { "path": "../ui-model-selection" },
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
     { "path": "../ui-slots" },

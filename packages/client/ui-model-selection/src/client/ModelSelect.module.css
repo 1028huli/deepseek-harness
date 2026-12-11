@@ -141,6 +141,10 @@
   line-height: 18px;
 }
 
+.setupAction:has(button) {
+  padding: 2px 8px 8px;
+}
+
 .error,
 .warning {
   display: flex;

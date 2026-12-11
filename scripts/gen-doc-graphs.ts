@@ -457,6 +457,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Delegates file-reference discovery through the Session Controller\'s established Agent lookup policy.',
   },
   {
+    key: 'skillManager',
+    pkg: 'api-session-controller',
+    title: 'Installed skill management',
+    mode: 'core',
+    note: 'Lists installed skills across registered workspaces and presets and manages local skill files.',
+  },
+  {
     key: 'sessionSkillCatalog',
     pkg: 'api-session-controller',
     title: 'Session-addressed skill Remote adapter',

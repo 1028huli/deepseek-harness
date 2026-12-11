@@ -42,6 +42,8 @@ import { DesktopChannelRow, DesktopChannelToast } from './DesktopChannelRow.tsx'
 import { DesktopUpdateSource } from './desktop-update-source.ts'
 import { CloseLabel, HeaderContent, TriggerContent } from './chrome.tsx'
 import { GeneralSection, type GeneralSectionInjected } from './GeneralSection.tsx'
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import { ModelSetupAction } from './ModelSetupAction.tsx'
 import { SettingsSectionView } from './SettingsSectionView.tsx'
 import { GeneralGroup, DisplayGroup, InteractionGroup, NotificationsGroup, DataGroup, UpdatesGroup } from './GeneralGroup.tsx'
 import { CurrentVersionRow, type CurrentVersionRowInjected } from './CurrentVersionRow.tsx'
@@ -292,7 +294,15 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { disposeCommand(); disposeSlot() }
+      const disposeSetup = ctx.slots.inject('conversation.input.model.setup', () => ctx.slots.register({
+        name: 'conversation.input.model.setup',
+        locale: NS,
+        inject: () => ({
+          hooks: { sections: shellInjected().hooks.sections },
+          openModels: () => shellInstance.actions.openSection('models', 'add-custom'),
+        }),
+      }, ModelSetupAction))
+      return () => { disposeSetup(); disposeCommand(); disposeSlot() }
     }))
 
   ctx.slots.inject('settings.trigger', () =>

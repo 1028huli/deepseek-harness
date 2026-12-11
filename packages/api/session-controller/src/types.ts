@@ -712,3 +712,39 @@ export type SessionProjectionValue = JsonValue
 
 /** Application metadata returned by the serving desktop for one file. */
 export type SessionWorkspacePathApplication = NativeFileApplication
+
+/** One local or provider-supplied installation in the owner inventory. */
+export interface InstalledSkill {
+  name: string
+  description: string
+  titles?: Record<string, string>
+  descriptions?: Record<string, string>
+  source: string
+  provider: string
+  path?: string
+  removable: boolean
+}
+
+/** A skill bundle file, relative to the directory containing SKILL.md. */
+export interface SkillUploadFile {
+  path: string
+  base64: string
+}
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    'skill-manager/invalid': Record<string, never>
+    'skill-manager/conflict': Record<string, never>
+    'skill-manager/unavailable': Record<string, never>
+  }
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * An owner installed or removed a skill on this host.
+     * @mode emit
+     */
+    'skill-manager/changed'(): void
+  }
+}

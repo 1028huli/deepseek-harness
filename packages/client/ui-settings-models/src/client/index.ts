@@ -19,6 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { ModelsSection } from './ModelsSection.tsx'
+import { ManagedModelsSection } from './ManagedModelsSection.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
 import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
@@ -35,6 +36,7 @@ import type { ModelsConfig } from '../types.ts'
 export type { ModelsSectionInjected, ModelsSectionProps } from './ModelsSection.tsx'
 export type { ModelsFooterOwnerProps, ProviderCardExtrasOwnerProps } from './slot-contract.ts'
 export type { ModelsKey } from './locales.ts'
+export type { ManagedModelSettings } from './managed-models.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -82,13 +84,23 @@ export const inject = [
  * @param config - Host-synced credential-onboarding choice, followed live until the official-DeepSeek step mounts.
  */
 export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-models: copy dictionaries')
+  const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
+  if (config.managedProviders?.get() === true) {
+    ctx.inject(['managedModelSettings'], (scope) => {
+      scope.slots.inject('settings.section', () => scope.slots.register({
+        name: 'settings.section', id: 'models', order: 10, label: () => t('nav'),
+        inject: () => ({ source: scope.managedModelSettings, t }),
+      }, ManagedModelsSection))
+    })
+    return
+  }
   const nativeShell = 'dshDesktop' in globalThis
   // Whether the official-DeepSeek step opens on its own; the native shell owns its own onboarding.
   const automatic: ObservableSnapshot<boolean> = {
     getSnapshot: () => !nativeShell && (config.credentialOnboarding.get() ?? ABSENT_CREDENTIAL_ONBOARDING),
     subscribe: listener => config.credentialOnboarding.subscribe(listener),
   }
-  ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-models: copy dictionaries')
 
   const schema = createSettingsSchemaOperations(ctx.settingsSchema)
   // Bound once here, where the Remote namespaces are declared in this plugin's
@@ -97,7 +109,6 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   const controller = new ModelsSettingsStore(ctx, schema, ctx.configForms.describe())
   // Registration-time text (the nav label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
-  const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
   const injected = (): ModelsSectionInjected => ({
     controller,
     hooks: { snapshot: controller.store },

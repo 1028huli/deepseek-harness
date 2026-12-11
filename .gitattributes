@@ -16,6 +16,7 @@ docs/persistence-changes/historical-formats/*.schema.json linguist-generated=tru
 
 # Unified patch blank context lines require their leading space.
 patches/*.patch whitespace=-blank-at-eol
+plugins/trade/dsh-acquisition/runtime.patch whitespace=-blank-at-eol,-space-before-tab
 plugins/trade/dsh-acquisition/admin/runtime.patch whitespace=-blank-at-eol,-space-before-tab
 plugins/trade/dsh-mail-center/dashboard-navigation.patch whitespace=-blank-at-eol
 

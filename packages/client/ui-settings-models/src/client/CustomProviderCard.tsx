@@ -40,6 +40,7 @@ import { useInvalidFocus } from './useInvalidFocus.ts'
 import { protocolLabel } from './protocol-label.ts'
 import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
 import type { ModelsOperations } from './operations.ts'
+import type { ManagedModel, ManagedModelDraft } from './managed-models.ts'
 import type { en, ModelsKey } from './locales.ts'
 import styles from './ModelsSection.module.css'
 
@@ -79,7 +80,7 @@ function isHttpUrl(value: string): boolean {
 type Requirement = 'route' | 'baseURL' | 'models' | 'key'
 
 /** Props of {@link CustomProviderCard}. */
-export interface CustomProviderCardProps {
+interface ProfileProviderForm {
   /** Route ids already declared, so the card refuses to shadow one. */
   taken: readonly string[]
   /** Wire protocols the adapter can serve, in the order it reports them. */
@@ -94,6 +95,19 @@ export interface CustomProviderCardProps {
   revision: number
   /** The Host operations this card writes and interrogates through. */
   operations: ModelsOperations
+}
+
+/** Optional data and save operation for the managed provider editor. */
+interface ManagedProviderForm {
+  existing?: ManagedModel
+  save: (draft: ManagedModelDraft) => Promise<void>
+  enabledLabel: string
+}
+
+/** Inputs shared by profile and account-scoped provider forms. */
+export type CustomProviderCardProps = (ProfileProviderForm & { managed?: never } | { managed: ManagedProviderForm }) & {
+  /** Focus the first editable field when opened from the picker. */
+  focusRoute?: boolean
   /** Section copy. */
   t: (key: keyof typeof en) => string
   /** Disable writes (read-only settings provider). */
@@ -113,12 +127,16 @@ export interface CustomProviderCardProps {
  * @returns the creation card.
  */
 export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
-  const { taken, protocols, reasoningLevels, operations, t, onBusyChange } = props
+  const { managed, t, onBusyChange } = props
+  const protocols = managed ? ['openai-completions'] : props.protocols
+  const existing = managed?.existing
   // The write is checked against the revision on which this draft was opened.
-  const [openedAt] = useState(() => props.revision)
+  const [openedAt] = useState(() => managed ? undefined : props.revision)
   const [route, setRoute] = useState('')
-  const [displayName, setDisplayName] = useState('')
-  const [baseURL, setBaseURL] = useState('')
+  const [displayName, setDisplayName] = useState(existing?.name ?? '')
+  const [baseURL, setBaseURL] = useState(existing?.baseUrl ?? '')
+  const [enabled, setEnabled] = useState(existing?.enabled ?? true)
+  const [singleModel, setSingleModel] = useState(existing?.model ?? '')
   const [protocol, setProtocol] = useState(protocols[0] ?? '')
   const [keyDraft, setKeyDraft] = useState('')
   const [models, setModels] = useState<readonly ModelDraft[]>([])
@@ -140,18 +158,19 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const profileDisabled = disabled || committed
 
   const routeInvalid = route.length > 0 && !ROUTE_PATTERN.test(route)
-  const routeTaken = taken.includes(route)
+  const routeTaken = !managed && props.taken.includes(route)
   const normalizedBaseURL = baseURL.trim()
   const baseUrlInvalid = baseURL.length > 0 && !isHttpUrl(normalizedBaseURL)
   // Rows are checked by the same per-row validator the editor cards use, so a
   // bad row is named by its position here too. Capacities have route-level
   // fallbacks; what a route cannot default is at least one model. Every row of
   // this hand-declared route edits its reasoning levels, so they are checked too.
-  const reasoning = protocolReasoningLevels(protocol, reasoningLevels)
-  const modelFailure = validateDeepSeekModels(models)
+  const reasoning = protocolReasoningLevels(protocol, managed ? [] : props.reasoningLevels)
+  const modelFailure = managed ? undefined : validateDeepSeekModels(models)
     ?? validateReasoningEfforts(models, reasoning.levelsOnly ? reasoning.levels : undefined)
   // A blank key is a legal choice only where the protocol can authenticate without one.
-  const keyMissing = protocolNeedsKey(protocol) && keyDraft.trim().length === 0
+  const keyRequired = protocolNeedsKey(protocol) && (existing === undefined || normalizedBaseURL !== existing.baseUrl)
+  const keyMissing = keyRequired && keyDraft.trim().length === 0
   const keyFailure = keyMissing ? 'keyRequired' as const : apiKeyFailure(keyDraft)
   // The typed key with paste whitespace removed. A blank field yields an empty
   // string, which the create path reads as "no key supplied" — a route may
@@ -159,9 +178,9 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const keyValue = keyDraft.trim()
   /** The requirements a blank or untouched field leaves unmet, which only a refused create reports. */
   const unmet = new Set<Requirement>([
-    ...route.length === 0 ? ['route' as const] : [],
+    ...(managed ? displayName.trim().length === 0 : route.length === 0) ? ['route' as const] : [],
     ...normalizedBaseURL.length === 0 ? ['baseURL' as const] : [],
-    ...models.length === 0 ? ['models' as const] : [],
+    ...(managed ? singleModel.trim().length === 0 : models.length === 0) ? ['models' as const] : [],
     ...keyMissing ? ['key' as const] : [],
   ])
   const ready = unmet.size === 0 && !routeInvalid && !routeTaken && !baseUrlInvalid
@@ -171,6 +190,14 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
 
   /** Perform the create, returning a failure message or undefined. */
   const createOnce = async (): Promise<string | undefined> => {
+    if (managed) {
+      await managed.save({
+        name: displayName.trim(), baseUrl: normalizedBaseURL, model: singleModel.trim(), enabled,
+        ...keyValue === '' ? {} : { apiKey: keyValue },
+      })
+      return undefined
+    }
+    const { operations } = props
     const keyRef = deriveKeyRef(route)
     const storesKey = keyValue.length > 0
     if (!committed) {
@@ -221,6 +248,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         return
       }
       props.onClose(true)
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
     } finally {
       setBusy(false)
     }
@@ -231,11 +260,12 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
       {/* The two names of the route sit side by side, as do the protocol and
           the endpoint whose example it decides; a narrow card stacks each pair. */}
       <div className={styles['fieldPair']}>
-        <div className={styles['field']}>
+        {managed ? null : <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('customRoute')}</span>
           <input
             className={styles['input']}
             type="text"
+            autoFocus={props.focusRoute}
             value={route}
             placeholder="acme-gateway"
             aria-label={t('customRoute')}
@@ -249,13 +279,16 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           {routeInvalid || routeTaken || reported('route')
             ? <p className={styles['error']}>{t(routeTaken ? 'customRouteTaken' : 'customRouteInvalid')}</p>
             : <p className={styles['advancedHint']}>{t('customRouteHint')}</p>}
-        </div>
+        </div>}
         <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('customDisplayName')}</span>
           <input
             className={styles['input']}
             type="text"
             value={displayName}
+            autoFocus={managed !== undefined && props.focusRoute}
+            maxLength={managed ? 100 : undefined}
+            aria-invalid={managed ? reported('route') : undefined}
             placeholder={route.length === 0 ? t('customDisplayName') : route}
             aria-label={t('customDisplayName')}
             disabled={profileDisabled}
@@ -270,7 +303,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
             className={`${styles['input']} ${styles['selectInput']}`}
             value={protocol}
             aria-label={t('customApi')}
-            disabled={profileDisabled}
+            disabled={profileDisabled || managed !== undefined}
             onChange={(event) => { setProtocol(event.target.value) }}
           >
             {protocols.map(choice => <option key={choice} value={choice}>{protocolLabel(t, choice)}</option>)}
@@ -282,6 +315,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
             className={styles['input']}
             type="text"
             value={baseURL}
+            maxLength={managed ? 1000 : undefined}
             placeholder={t(BASE_URL_PLACEHOLDERS[protocol] ?? 'customBaseUrlPlaceholder')}
             aria-label={t('baseUrl')}
             aria-invalid={baseUrlInvalid || reported('baseURL')}
@@ -301,7 +335,9 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           placeholder={t('keyPlaceholder')}
           aria-label={t('keyInput')}
           invalid={keyFailure !== undefined && (!keyMissing || reported('key'))}
-          required={protocolNeedsKey(protocol)}
+          required={keyRequired}
+          {...existing && normalizedBaseURL === existing.baseUrl ? { saved: { masked: undefined } } : {}}
+          maxLength={managed ? 3000 : undefined}
           disabled={disabled}
           onChange={(event) => { setKeyDraft(event.target.value) }}
         />
@@ -314,7 +350,18 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           ? null
           : <p className={styles[keyMissing && !reported('key') ? 'advancedHint' : 'error']}>{t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)}</p>}
       </div>
-      <ModelListEditor
+      {managed ? <>
+        <label className={styles['field']}>
+          <span className={styles['fieldLabel']}>{t('modelId')}</span>
+          <input className={styles['input']} value={singleModel} disabled={disabled} maxLength={200}
+            aria-invalid={reported('models')} onChange={(event) => { setSingleModel(event.target.value) }} />
+          {reported('models') ? <span className={styles['error']}>{t('modelIdRequired')}</span> : null}
+        </label>
+        <label className={styles['fieldLabel']}>
+          <input type="checkbox" checked={enabled} disabled={disabled} onChange={(event) => { setEnabled(event.target.checked) }} />
+          {' '}{managed.enabledLabel}
+        </label>
+      </> : <ModelListEditor
         models={models}
         onChange={setModels}
         collapsible={false}
@@ -331,18 +378,18 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         probeBlocked={baseUrlInvalid
           ? 'customBaseUrlInvalid'
           : keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure}
-        operations={operations}
+        operations={props.operations}
         t={t}
         disabled={profileDisabled}
         onBusyChange={setListBusy}
-      />
+      />}
       <EditorFooter
         t={t}
         busy={busy}
         sticky
         submitDisabled={disabled}
-        submitLabelKey="create"
-        submitBusyLabelKey="creating"
+        submitLabelKey={existing ? 'apply' : 'create'}
+        submitBusyLabelKey={existing ? 'applying' : 'creating'}
         onCancel={() => { props.onClose(committed) }}
         onSubmit={() => {
           if (ready) void create()

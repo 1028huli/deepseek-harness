@@ -25,6 +25,8 @@ Agents can use local skills from the repository, a custom directory, or the user
 <a id="use-this-package"></a>
 ## Use this package
 
+The management page installs uploads under the user's DSH skill root. Uploads contain up to 256 files totaling 8 MiB and require a valid root `SKILL.md`. A conflicting installation is preserved. Removal accepts direct bundles or flat files in the default user and project roots and checks the selected name and path again. Linked installations and provider-managed copies are displayed for reference. For the management list, `metadata.display.title` and `metadata.display.description` may each map language tags to translated text. For example, `metadata.display.title.zh` names the skill in Chinese. The `name` field remains its invocation identifier.
+
 Mount the plugin to make local skills available to agents. It scans the project, custom, and user skill roots below, parses each skill's frontmatter into a catalog entry, and loads the body on demand; it also watches the roots so new, renamed, or deleted skills reach the next catalog without a restart.
 
 ### When to choose it

@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
     function AcquisitionIcon({ active, size }) {
       return h(active ? icons.IconSearchOutlineMedium : icons.IconSearchOutlineRegular, { size })
     }
-    function Panel({ t, page = "search" }) {
+    function Panel({ t, page = "flow" }) {
       const holder=useRef(null)
       useEffect(() => {
         let live=true, dispose

@@ -4536,6 +4536,30 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'skillManager',
+    summary: 'Global management commands available to the host owner.',
+    description: 'Global management commands available to the host owner.',
+    methods: [
+      {
+        signature: '@Remote async list(signal: AbortSignal): Promise<{ skills: InstalledSkill[]; complete: boolean }>',
+        description: 'Read project, user and plugin installations before same-name precedence is applied.',
+        parameters: [{ name: 'signal', description: 'cancels discovery when the page closes.' }],
+        returns: 'installations and whether all configured providers were readable.',
+      },
+      {
+        signature: '@Remote async installSkill(files: SkillUploadFile[]): Promise<string>',
+        description: 'Install uploaded files as one user skill, preserving relative assets.',
+        parameters: [{ name: 'files', description: 'instruction document and optional bundle assets.' }],
+        returns: 'the installed name.',
+      },
+      {
+        signature: '@Remote async uninstallSkill(request: { name: string; path: string; source: string }): Promise<void>',
+        description: 'Remove a local copy after confirming that its name and location still match.',
+        parameters: [{ name: 'request', description: 'selected installation from the owner\'s catalog.' }],
+      },
+    ],
+  },
+  {
     key: 'skills',
     summary: 'Layered registry of skill providers, the host+per-scope shape the tools registry established.',
     description: 'Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context\'s scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset\'s standing composition lands in that preset\'s layer. A read merges the global layer with the viewing scope\'s chain — the nearest layer\'s entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.',
@@ -4563,6 +4587,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Observe the current invocation-neutral catalog and whether discovery completed within a stable revision. Incomplete observations are never cached, allowing consumers to retain last-good state and retry on their next request boundary.',
         parameters: [{ name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` selects project roots, and `signal` cancels discovery.' }],
         returns: 'sorted summaries plus discovery-completeness state.',
+      },
+      {
+        signature: 'async inventory(options: SkillViewOptions = {}): Promise<SkillInventorySnapshot>',
+        description: 'List all installations visible to a management view, including lower-priority copies.',
+        parameters: [{ name: 'options', description: 'project directory, preset scope and cancellation signal.' }],
+        returns: 'provider summaries before same-name selection and discovery completeness.',
       },
       {
         signature: 'async get(name: string, options: SkillViewOptions = {}): Promise<SkillDefinition | undefined>',
@@ -6587,6 +6617,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'One profile entry\'s form values, availability, or page policy changed.',
     description: 'One profile entry\'s form values, availability, or page policy changed. Form clients re-read its schema, resolved values, and revision.',
     parameters: [{ name: 'ns', description: 'Profile entry id.' }, { name: 'revision', description: 'The entry\'s new revision.' }],
+  },
+  {
+    name: 'skill-filesystem/changed',
+    mode: 'emit',
+    signature: '\'skill-filesystem/changed\'(path: string): void',
+    summary: 'A local skill installation was published or removed.',
+    description: 'A local skill installation was published or removed.',
+    parameters: [{ name: 'path', description: 'instruction path in a discovered root.' }],
+  },
+  {
+    name: 'skill-manager/changed',
+    mode: 'emit',
+    signature: '\'skill-manager/changed\'(): void',
+    summary: 'An owner installed or removed a skill on this host.',
+    description: 'An owner installed or removed a skill on this host.',
+    parameters: [],
   },
   {
     name: 'skills/change',
@@ -9059,6 +9105,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'InstallBundleOptions',
     declaration: 'export interface InstallBundleOptions {\n    enabled?: boolean;\n    saveExact?: boolean;\n    requestId?: PluginInstallRequestId;\n    approvedBuilds?: string[];\n    registry?: Registry;\n    expected?: {\n        readonly name: string;\n        readonly version: string;\n    };\n}',
+  },
+  {
+    name: 'InstalledSkill',
+    declaration: 'export interface InstalledSkill {\n    name: string;\n    description: string;\n    titles?: Record<string, string>;\n    descriptions?: Record<string, string>;\n    source: string;\n    provider: string;\n    path?: string;\n    removable: boolean;\n}',
   },
   {
     name: 'InstallSpecKind',
@@ -11625,6 +11675,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillEntry {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly modelInvocable: boolean;\n}',
   },
   {
+    name: 'SkillInventorySnapshot',
+    declaration: 'export interface SkillInventorySnapshot extends SkillCatalogSnapshot {\n    readonly skills: (SkillSummary & Pick<SkillCandidate, \'metadata\'>)[];\n}',
+  },
+  {
     name: 'SkillInvocationPolicy',
     declaration: 'export interface SkillInvocationPolicy {\n    readonly modelInvocable: boolean;\n    readonly userInvocable: boolean;\n}',
   },
@@ -11667,6 +11721,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillSummary',
     declaration: 'export interface SkillSummary {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly invocation: SkillInvocationPolicy;\n    readonly source: SkillSource;\n    readonly provider: string;\n    readonly resourceBase?: SkillResourceBase;\n}',
+  },
+  {
+    name: 'SkillUploadFile',
+    declaration: 'export interface SkillUploadFile {\n    path: string;\n    base64: string;\n}',
   },
   {
     name: 'SkillViewOptions',

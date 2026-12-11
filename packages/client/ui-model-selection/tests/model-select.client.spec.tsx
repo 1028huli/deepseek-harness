@@ -103,6 +103,7 @@ describe('ModelSelect label slot', () => {
     })
     await runtime.root.declare({
       'conversation.input.model.label': { kind: 'single', scope: 'session', inline: true },
+      'conversation.input.model.setup': { kind: 'single', scope: 'session' },
       'conversation.input.model.options': { kind: 'list', scope: 'session' },
     }, ({ renderSlot, SessionProvider }) => <SessionProvider session={session}>
       <ModelSelect {...responsiveHooks()} locked={false} available directory={directory} load={vi.fn()}
@@ -828,6 +829,30 @@ describe('ModelSelect catalog size', () => {
     expect(rows.every(row => row.getAttribute('aria-checked') === 'false')).toBe(true)
     expect(document.activeElement).toBe(count > 4 ? screen.getByRole('searchbox') : rows[0] ?? trigger)
     if (count <= 4) expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
+  it('reaches model setup from search with and without matches', () => {
+    const setup = vi.fn()
+    const renderSlot: ComponentProps<typeof ModelSelect>['renderSlot'] = (name, owner, options) =>
+      name === 'conversation.input.model.setup'
+        ? <button type="button" onClick={setup}>Configure</button>
+        : renderLabel(name, owner, options)
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderSlot} locked={false} available
+      directory={createSnapshotStore(state({ groups: modelGroups(5), current: null }))}
+      load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: '请选择模型' }))
+    const search = screen.getByRole('searchbox')
+    const configure = screen.getByRole('button', { name: 'Configure' })
+    fireEvent.keyDown(search, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(configure)
+    fireEvent.keyDown(configure, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(search)
+    fireEvent.change(search, { target: { value: 'missing' } })
+    expect(screen.getByRole('status').textContent).toBe(zh['search.empty'])
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(configure)
+    fireEvent.keyDown(configure, { key: 'Tab' })
+    expect(setup).toHaveBeenCalledOnce()
   })
 
   it.each([true, false])('clears search and restores focus across 5 → 4 → 5 models (checked: %s)', (checked) => {
