@@ -128,7 +128,11 @@ export function apply(ctx, options={}) {
       res.setHeader('X-Content-Type-Options','nosniff')
       if (peer?.principal.kind !== 'owner') return res.writeHead(403).end()
       try {
-        if (desktop && !desktopSession(desktop.home)) throw error(401,'请先登录公司账号')
+        if (desktop) {
+          const session=desktopSession(desktop.home)
+          if (!session) throw error(401,'请先登录公司账号')
+          if (session.actor?.role==='super_admin') throw error(403,'请使用公司账号访问本机业务数据')
+        }
         const url=new URL(req.url,'http://local.invalid')
         const path=url.pathname
         const target=path.slice(prefix.length)

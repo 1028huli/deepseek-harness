@@ -2,13 +2,14 @@ import { readInstallerLocales, renderInstallerStrings } from './installer-locale
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
 import { X509Certificate } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import {
+  desktopProductName,
   resolveDesktopAppId,
   resolveMacOSNotarizationEnvironment,
   resolveMacOSSigningEnvironment,
@@ -53,7 +54,6 @@ export function createElectronBuilderConfig(
   hostArch = process.arch,
   preparedRuntime = undefined,
 ) {
-  const appId = resolveDesktopAppId(env)
   const targetPlatform = env.DSH_DESKTOP_TARGET_PLATFORM
   const resolvedPlatform = targetPlatform ?? hostPlatform
   const resolvedArch = env.DSH_DESKTOP_TARGET_ARCH ?? hostArch
@@ -68,6 +68,14 @@ export function createElectronBuilderConfig(
   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
   const packagesWindows = resolvedPlatform === 'win32'
+  const companyTrade = env.DSH_TRADE_DESKTOP_PAYLOAD
+  if (companyTrade !== undefined && (!unsigned || !isAbsolute(companyTrade)
+    || !((packagesWindows && resolvedArch === 'x64') || (packagesMacOS && resolvedArch === 'arm64'))
+    || !existsSync(join(companyTrade, 'settings.json'))
+    || !existsSync(join(companyTrade, 'mysql', 'bin', packagesWindows ? 'mysqld.exe' : 'mysqld')))) {
+    throw new Error('desktop package: company trade requires a staged payload and an unsigned Apple Silicon or Windows x64 build')
+  }
+  const appId = companyTrade !== undefined && packagesMacOS ? 'com.deepseek.harness.trade-test' : resolveDesktopAppId(env)
   const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
@@ -109,9 +117,10 @@ export function createElectronBuilderConfig(
   const productVersion = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version
   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
   const packaged = resolveDesktopBuildCommit(env)
+  const productName = desktopProductName(env)
   return {
     appId,
-    protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
+    protocols: companyTrade === undefined ? [{ name: 'DeepSeek Harness', schemes: ['dsh'] }] : [],
     extraMetadata: {
       dshDesktopAppId: appId,
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
@@ -119,11 +128,11 @@ export function createElectronBuilderConfig(
       ...buildVersion === productVersion ? {} : { version: buildVersion },
       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
     },
-    productName: 'DeepSeek Harness',
+    productName,
     // The default copyright uses author.name; this line names the product instead.
     copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
     // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
-    artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
+    artifactName: `deepseek-harness${companyTrade === undefined ? '' : '-trade'}-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
     directories: { output: output.directory },
     asar: true,
     electronDist: buildPaths.electron,
@@ -165,6 +174,7 @@ export function createElectronBuilderConfig(
     asarUnpack: unpack,
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
+      ...(companyTrade === undefined ? [] : [{ from: companyTrade, to: 'company-trade' }]),
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
@@ -184,7 +194,13 @@ export function createElectronBuilderConfig(
       entitlements: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
       entitlementsInherit: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
       // Prepared runtime files retain their signatures; PAK resources are sealed by their enclosing bundle.
-      signIgnore: ['/Contents/Resources/app\\.asar\\.unpacked/dsh(?:/|$)', '/Contents/Resources/runtime/primary-runtime(?:/|$)', '\\.pak$'],
+      signIgnore: [
+        '/Contents/Resources/app\\.asar\\.unpacked/dsh(?:/|$)',
+        '/Contents/Resources/runtime/primary-runtime(?:/|$)',
+        // Preserve the vendor signatures on the bundled MySQL executables and libraries.
+        ...(companyTrade === undefined ? [] : ['/Contents/Resources/company-trade/mysql(?:/|$)']),
+        '\\.pak$',
+      ],
       notarize: !unsigned && !skipNotarization,
       target: unsigned ? ['dmg'] : ['dmg', 'zip'],
     },

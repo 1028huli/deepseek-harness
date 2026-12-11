@@ -75,7 +75,8 @@ app.on('local-runner:cancel', taskId => {
 function startRunner() {
   runner = fork(join(runtime, 'goodjob-runner/dist/cli.js'), ['start'], {
     cwd: join(home,'workspace'), execArgv: [], stdio: ['ignore','inherit','inherit','ipc'],
-    env: { HOME: process.env.HOME, PATH: process.env.PATH, GOODJOB_RUNNER_CONFIG: join(home,'runner.json'),
+    env: { HOME: process.env.HOME, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
+      ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE, GOODJOB_RUNNER_CONFIG: join(home,'runner.json'),
       GOODJOB_BROWSER_HEADLESS:config.browserHeadless === false ? '0' : '1', GOODJOB_BROWSER_MCP_PORT: String(config.browserPort), GOODJOB_BROWSER_CDP_PORT:String(config.debugPort),
       GOODJOB_BROWSER_DATA_DIR:join(home,'browser-profile'), GOODJOB_BROWSER_OUTPUT_DIR:join(home,'browser-output') },
   })

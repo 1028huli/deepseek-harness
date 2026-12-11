@@ -6,15 +6,16 @@
   font:
     14px/1.5 system-ui,
     sans-serif;
-  color: #192e2a;
-  background: #f4f7f6;
-  color-scheme: light;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-module-platform);
 }
 * {
   box-sizing: border-box;
 }
 main {
-  max-width: 1280px;
+  width: 100%;
+  min-width: 0;
+  max-width: 1360px;
   margin: 0 auto;
   padding: clamp(16px, 3vw, 38px);
 }
@@ -29,11 +30,15 @@ footer,
   flex-wrap: wrap;
 }
 h1 {
-  font-size: clamp(22px, 3vw, 30px);
+  font-size: clamp(24px, 3vw, 30px);
+  line-height: 1.25;
+  font-weight: 500;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 h2 {
   font-size: 16px;
+  font-weight: 500;
   margin: 0 0 12px;
 }
 header {
@@ -46,81 +51,178 @@ textarea {
   color: inherit;
 }
 button {
-  background: white;
+  min-height: 36px;
+  background: var(--dsw-alias-bg-layer-1);
   cursor: pointer;
-  border: 1px solid #d3deda;
-  border-radius: 7px;
-  padding: 6px 13px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  padding: 6px 14px;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
 }
-button:hover:not(:disabled) {
-  border-color: #528777;
+@media (hover: hover) {
+  button:hover:not(:disabled, [aria-disabled='true']) {
+    border-color: var(--dsw-alias-border-selected);
+  }
+  tbody tr:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+:is(button, a, input, textarea):focus-visible {
+  outline: 2px solid var(--dsw-alias-link);
+  outline-offset: 2px;
 }
 button.primary {
-  background: #166751;
-  color: white;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
 }
 .link {
+  min-height: 24px;
   padding: 0;
   border: 0;
-  color: #126653;
+  color: var(--dsw-alias-link);
   background: transparent;
   text-align: left;
-  font-weight: 600;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 a {
-  color: #126653;
+  color: var(--dsw-alias-link);
   overflow-wrap: anywhere;
 }
 .card {
-  background: white;
-  border: 1px solid #dce5e1;
-  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xl);
   margin-bottom: 14px;
   padding: 18px;
 }
+.directory {
+  container: company-directory / inline-size;
+  padding: 0;
+}
 .tools {
-  margin-bottom: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 input {
-  width: min(390px, 100%);
-  padding: 8px 12px;
-  border: 1px solid #cbdad4;
-  border-radius: 7px;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 440px;
+  min-height: 36px;
+  padding: 7px 12px;
+  background: var(--dsw-alias-bg-base);
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
 }
-.scroll {
-  overflow-x: auto;
+input::placeholder {
+  color: var(--dsw-alias-label-secondary);
+  opacity: 1;
+}
+.count {
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
 }
 table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   text-align: left;
 }
 td,
 th {
-  padding: 10px 9px;
-  border-bottom: 1px solid #e6eeea;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
   vertical-align: top;
+  overflow-wrap: anywhere;
+}
+th {
+  font-weight: 500;
+  background: var(--dsw-alias-card-fill);
+}
+th.name {
+  width: 25%;
+}
+.name {
+  padding-inline-start: 20px;
+}
+th.site {
+  width: 22%;
+}
+th.country {
+  width: 18%;
+}
+th.people {
+  width: 10%;
+}
+.people {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.business {
+  padding-inline-end: 20px;
+}
+.cell-label {
+  display: none;
 }
 th,
 dt,
 small,
 footer {
-  color: #526b62;
+  color: var(--dsw-alias-label-secondary);
 }
-td {
-  max-width: 330px;
-  overflow-wrap: anywhere;
+.empty-state {
+  min-height: 240px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 20px;
+  text-align: center;
+}
+.empty-state h2 {
+  margin: 0;
+}
+.empty-state p {
+  color: var(--dsw-alias-label-secondary);
+}
+.empty-state button {
+  margin-top: 4px;
+}
+.load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+.skeleton {
+  display: grid;
+  gap: 16px;
+  padding: 22px 20px;
+}
+.skeleton span {
+  height: 24px;
+  background: var(--dsw-alias-bg-skeleton);
+  border-radius: var(--dsw-radius-sm);
 }
 footer {
-  margin-top: 15px;
+  padding: 12px 20px;
+  font-variant-numeric: tabular-nums;
+}
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
   gap: 16px;
 }
 dl,
@@ -140,8 +242,9 @@ dd {
 textarea {
   width: 100%;
   padding: 10px;
-  border: 1px solid #cbdad4;
-  border-radius: 7px;
+  background: var(--dsw-alias-bg-base);
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
   resize: vertical;
 }
 .notes-foot {
@@ -157,7 +260,59 @@ li {
   margin: 0.35em 0;
 }
 .error {
-  color: #9f342c;
+  color: var(--dsw-alias-label-secondary);
+}
+@container company-directory (max-width: 630px) {
+  table,
+  tbody {
+    display: block;
+  }
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  tbody tr {
+    display: grid;
+    gap: 7px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--dsw-alias-border-l1);
+  }
+  .directory td {
+    display: grid;
+    grid-template-columns: minmax(72px, 24%) minmax(0, 1fr);
+    gap: 10px;
+    width: auto;
+    padding: 0;
+    border: 0;
+    text-align: start;
+  }
+  .cell-label {
+    display: block;
+    color: var(--dsw-alias-label-secondary);
+  }
+  td.name {
+    display: block;
+    margin-bottom: 3px;
+  }
+  .name .cell-label {
+    display: none;
+  }
+  .tools,
+  footer {
+    padding-inline: 16px;
+  }
+}
+@media (pointer: coarse) {
+  input,
+  textarea {
+    font-size: 16px;
+  }
+  .link {
+    min-height: 32px;
+  }
 }
 [hidden] {
   display: none;

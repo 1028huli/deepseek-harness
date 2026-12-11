@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write plugins/trade/dsh-acquisition/admin/README.md
 /company-administration:
-  en: 2bae95223cc28a8f
-  zh: e3b32066f0c62459
+  en: 910bebc290213856
+  zh: 093ded2f167ef890
 /company-administration/employee-workspace:
-  en: 04b271d5a3448acd
-  zh: d10e5ffce594d57e
+  en: c4d14979a0bd2b49
+  zh: fd387a3867ac300d
 /company-administration/accounts-and-models:
   en: 2ad41ac45b58cfe4
   zh: 2438a24523c101ce

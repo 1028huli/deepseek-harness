@@ -17,7 +17,7 @@ export function localService(home, config, pool) {
     const mysqlHome=config.mysqlHome || home
     try { await pool.query('SELECT 1') }
     catch (err) {
-      if (err.code !== 'ECONNREFUSED' || config.env.DSH_MYSQL_ALLOW_BINLOG === 'true') throw err
+      if (err.code !== 'ECONNREFUSED' || config.managedMysql || config.env.DSH_MYSQL_ALLOW_BINLOG === 'true') throw err
       await exec(config.mysqld || 'mysqld', ['--no-defaults','--daemonize','--bind-address=127.0.0.1',
         '--port=' + new URL(config.env.DATABASE_URL).port, '--socket='+join(mysqlHome,'mysql.sock'),
         '--pid-file='+join(mysqlHome,'mysql.pid'),'--datadir='+join(mysqlHome,'mysql'),'--log-error='+join(mysqlHome,'mysql.log'),
@@ -26,8 +26,10 @@ export function localService(home, config, pool) {
     }
     if (closed) throw Error('插件已卸载')
     worker = fork(new URL('./worker.mjs', import.meta.url), [], { cwd: runtime,
+      execPath:process.env.DSH_TRADE_NODE_EXECUTABLE || process.execPath,
       execArgv:['--import', require.resolve('tsx/esm')], stdio:['ignore','inherit','inherit','ipc'],
-      env: {PATH:process.env.PATH, HOME:homedir(), ACQUISITION_HOME:home, ACQUISITION_GATE:key,
+      env: {PATH:process.env.PATH, HOME:homedir(), SystemRoot:process.env.SystemRoot,
+        ELECTRON_RUN_AS_NODE:process.env.ELECTRON_RUN_AS_NODE, ACQUISITION_HOME:home, ACQUISITION_GATE:key,
         DSH_TRADE_COMPANY_API_ORIGIN:process.env.DSH_TRADE_COMPANY_API_ORIGIN,
         GEEKSEND_CLIENT_ID:process.env.GEEKSEND_CLIENT_ID || '',
         GEEKSEND_CLIENT_SECRET:process.env.GEEKSEND_CLIENT_SECRET || ''} })

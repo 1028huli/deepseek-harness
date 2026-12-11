@@ -8,6 +8,8 @@ import { createPool, express, rateLimit, z } from './http-dependencies.mjs'
 
 const base='/trade-admin'
 const login=base+'/login'
+const panel=base+'/panel'
+const rootPages=new Set(['/', '/index.html'])
 const handle=fn=>(req,res,next)=>fn(req,res,next).catch(next)
 const publicDir=fileURLToPath(new URL('./web/',import.meta.url))
 const credentials=z.object({ email:z.string().trim().min(1).max(180),password:z.string().min(1).max(128),
@@ -42,6 +44,9 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
     },'required')
     return admission?.kind==='allow' && admission.peer?.principal.kind==='owner'
   }
+  function signedIn(req, session) {
+    return session?.actor?.role==='super_admin' ? browser.platformAuthorized(req) : Boolean(session && owner(req))
+  }
   app.use((req,res,next)=>{
     res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
       'Content-Security-Policy':"default-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'"})
@@ -51,15 +56,17 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
   })
   app.post(base+'/api/model-chat',express.json({limit:'1mb'}))
   app.use(express.json({limit:'8kb'}))
+  app.get([...rootPages],(_req,res)=>res.sendFile(join(publicDir,'index.html')))
   app.use(base,express.static(publicDir,{redirect:false,index:false}))
-  app.get(login,(req,res)=>{
-    if (owner(req) && desktopSession(home)) return res.redirect('/')
+  app.get([base,base+'/',login,base+'/workspace',base+'/company',base+'/platform'],(_req,res)=>res.redirect('/'))
+  app.get(panel,(req,res)=>{
+    if (req.get('sec-fetch-dest')!=='iframe') return res.redirect('/')
+    if (!signedIn(req,desktopSession(home))) return res.status(401).send('请先登录公司账号')
     res.sendFile(join(publicDir,'index.html'))
   })
-  app.get([base,base+'/',base+'/workspace',base+'/company',base+'/platform',base+'/sync'],(req,res)=>{
-    if (!owner(req)) return res.status(401).send('请通过本机启动链接打开工作台')
-    if (!desktopSession(home)) return res.redirect(login)
-    res.sendFile(join(publicDir,req.path===base+'/sync'?'desktop-sync.html':'index.html'))
+  app.get(base+'/sync',(req,res)=>{
+    if (!signedIn(req,desktopSession(home)) || browser.platformAuthorized(req)) return res.redirect('/')
+    res.sendFile(join(publicDir,'desktop-sync.html'))
   })
   app.post(base+'/api/login',rateLimit({windowMs:60000,limit:15,standardHeaders:true,legacyHeaders:false,
     message:{message:'登录请求过多，请稍后再试'}}),handle(async (req,res)=>{
@@ -72,8 +79,11 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
     if (!token) throw Error('Company login did not return a session')
     try {
       const {json:actor}=await desktopApi(settings,'desktop-sync/session',{token})
-      if (!bindDesktop(home,actor))
+      if (actor.role==='super_admin') {
+        if (!local) throw Object.assign(Error('请在本机浏览器打开平台管理'),{status:403})
+      } else if (!bindDesktop(home,actor)) {
         throw Object.assign(Error('本机数据已绑定其他公司账号，请用独立数据目录登录'),{status:409})
+      }
       const credential=local ? browser.issue() : undefined
       saveSession({token,actor,expiresAt:Date.now()+8*3600000,...(credential && {browserDigest:credential.browserDigest})})
       if (credential) browser.cookie(res,credential.value)
@@ -88,7 +98,10 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
     res.json({ok:true,redirectTo:'/'})
   }))
   app.use(base+'/api',(req,res,next)=>{
-    if (!owner(req)) return res.status(401).json({message:'请通过本机启动链接打开工作台'})
+    const session=desktopSession(home)
+    const admitted=session?.actor?.role==='super_admin' ? browser.platformAuthorized(req) : owner(req)
+    if (!admitted)
+      return res.status(401).json({message:'请通过本机启动链接打开工作台'})
     next()
   })
   app.post(base+'/api/logout',handle(async (req,res)=>{
@@ -152,10 +165,10 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
   })
   ctx.effect(()=>ctx.on('webserver/request',async (req,res,next)=>{
     const url=new URL(req.url || '/','http://localhost')
-    if (['GET','HEAD'].includes(req.method) && ['/', '/index.html'].includes(url.pathname)
+    if (['GET','HEAD'].includes(req.method) && rootPages.has(url.pathname) && browser.isLocal(req)
         && !url.searchParams.has('token') && !url.searchParams.has('login')
-        && (!owner(req) || !desktopSession(home))) {
-      res.writeHead(302,{Location:login,'Cache-Control':'no-store'}).end()
+        && !signedIn(req,desktopSession(home))) {
+      app(req,res)
       return
     }
     return next()

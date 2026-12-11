@@ -17,7 +17,7 @@ export function localService(home, config, pool) {
   async function start() {
     try { await pool.query('SELECT 1') }
     catch (err) {
-      if (err.code !== 'ECONNREFUSED' || config.env.DSH_MYSQL_ALLOW_BINLOG === 'true') throw err
+      if (err.code !== 'ECONNREFUSED' || config.managedMysql || config.env.DSH_MYSQL_ALLOW_BINLOG === 'true') throw err
       await exec(config.mysqld || 'mysqld', ['--no-defaults','--daemonize','--bind-address=127.0.0.1',
         '--port=' + new URL(config.env.DATABASE_URL).port, '--socket='+join(home,'mysql.sock'),
         '--pid-file='+join(home,'mysql.pid'),'--datadir='+join(home,'mysql'),'--log-error='+join(home,'mysql.log'),
@@ -39,8 +39,10 @@ export function localService(home, config, pool) {
     await pool.query("ALTER TABLE dsh_followup_events MODIFY kind ENUM('note','manual','stage','recipient','grade') NOT NULL")
     if (closed) throw Error('插件已卸载')
     worker = fork(new URL('./worker.mjs', import.meta.url), [], { cwd: runtime,
+      execPath:process.env.DSH_TRADE_NODE_EXECUTABLE || process.execPath,
       execArgv:['--import', require.resolve('tsx/esm')], stdio:['ignore','inherit','inherit','ipc'],
-      env: {PATH:process.env.PATH, HOME:homedir(), ACQUISITION_HOME:home, ACQUISITION_GATE:key,
+      env: {PATH:process.env.PATH, HOME:homedir(), SystemRoot:process.env.SystemRoot,
+        ELECTRON_RUN_AS_NODE:process.env.ELECTRON_RUN_AS_NODE, ACQUISITION_HOME:home, ACQUISITION_GATE:key,
         DSH_TRADE_COMPANY_API_ORIGIN:process.env.DSH_TRADE_COMPANY_API_ORIGIN,
         GEEKSEND_CLIENT_ID:process.env.GEEKSEND_CLIENT_ID || '',
         GEEKSEND_CLIENT_SECRET:process.env.GEEKSEND_CLIENT_SECRET || ''} })

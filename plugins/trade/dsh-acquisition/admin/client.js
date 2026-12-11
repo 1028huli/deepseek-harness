@@ -19,7 +19,7 @@ window.__ModuleLoader__.load({
     const workspaceWindows = new Set()
     const copy = {
       zh: {
-        title: '外贸工作台',
+        title: '管理后台',
         menu: '公司账号菜单',
         signIn: '公司账号登录',
         signOut: '退出登录',
@@ -36,12 +36,11 @@ window.__ModuleLoader__.load({
           enabled: '启用模型', disabled: '已停用',
         },
         modelsUnavailable: '无法启用公司和个人模型，请刷新工作台。',
-        members: '员工管理',
-        allMembers: '所有员工',
         account: '登录账号',
         password: '密码',
         current: '当前密码',
         next: '新密码（至少 12 位，留空保留）',
+        nextPlatform: '新密码（至少 6 位，留空保留）',
         close: '关闭',
         save: '保存',
         signingIn: '正在登录…',
@@ -52,7 +51,7 @@ window.__ModuleLoader__.load({
         signInRequired: '请先登录公司账号。',
       },
       en: {
-        title: 'Trade workspace',
+        title: 'Administration',
         menu: 'Company account menu',
         signIn: 'Sign in to company account',
         signOut: 'Sign out',
@@ -69,12 +68,11 @@ window.__ModuleLoader__.load({
           enabled: 'Enable model', disabled: 'Disabled',
         },
         modelsUnavailable: 'Unable to enable company and personal models. Reload the workspace.',
-        members: 'Employee management',
-        allMembers: 'All employees',
         account: 'Sign-in name',
         password: 'Password',
         current: 'Current password',
         next: 'New password (at least 12 characters, optional)',
+        nextPlatform: 'New password (at least 6 characters, optional)',
         close: 'Close',
         save: 'Save',
         signingIn: 'Signing in…',
@@ -214,10 +212,10 @@ window.__ModuleLoader__.load({
         account &&
           h(TextField, {
             t,
-            label: 'next',
+            label: account.role === 'super_admin' ? 'nextPlatform' : 'next',
             name: 'newPassword',
             type: 'password',
-            minLength: 12,
+            minLength: account.role === 'super_admin' ? 6 : 12,
             maxLength: 128,
             autoComplete: 'new-password',
             disabled: busy,
@@ -417,7 +415,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function Workspace({ t, members = false }) {
+    function Workspace({ t }) {
       const frame = useRef(null)
       useEffect(() => {
         const source = frame.current?.contentWindow
@@ -427,8 +425,8 @@ window.__ModuleLoader__.load({
       }, [])
       return h('iframe', {
         ref: frame,
-        title: t(members ? 'members' : 'title'),
-        src: members ? '/trade-admin/?section=staff' : '/trade-admin/',
+        title: t('title'),
+        src: '/trade-admin/panel?section=management',
         style: {
           width: '100%',
           height: '100%',
@@ -438,9 +436,6 @@ window.__ModuleLoader__.load({
           display: 'block',
         },
       })
-    }
-    function MembersWorkspace(props) {
-      return h(Workspace, { ...props, members: true })
     }
 
     function modelSettings(t) {
@@ -488,7 +483,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function registerMemberEntry(ctx, t) {
+    function registerAdministrationEntry(ctx, t) {
       let disposed = false
       let subscription
       let registration
@@ -503,10 +498,10 @@ window.__ModuleLoader__.load({
         registration = ctx.slots.register(
           {
             name: 'sidebar.panellist',
-            id: 'trade-members',
-            order: 57,
+            id,
+            order: 56,
             locale: id,
-            label: () => t(role === 'super_admin' ? 'allMembers' : 'members'),
+            label: () => t('title'),
           },
           icon,
         )
@@ -602,23 +597,7 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('main', () =>
           ctx.slots.register({ name: 'main', key: id, locale: id }, Workspace),
         )
-        ctx.slots.inject('main', () =>
-          ctx.slots.register({ name: 'main', key: 'trade-members', locale: id }, MembersWorkspace),
-        )
-        ctx.slots.inject('sidebar.panellist', () => registerMemberEntry(ctx, t))
-
-        ctx.slots.inject('sidebar.panellist', () =>
-          ctx.slots.register(
-            {
-              name: 'sidebar.panellist',
-              id,
-              order: 56,
-              locale: id,
-              label: () => t('title'),
-            },
-            icon,
-          ),
-        )
+        ctx.slots.inject('sidebar.panellist', () => registerAdministrationEntry(ctx, t))
       },
     }
   },

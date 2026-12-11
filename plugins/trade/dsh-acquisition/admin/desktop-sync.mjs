@@ -168,9 +168,12 @@ export function desktopSyncRoutes(pool, key) {
   const router = express.Router()
   router.use(rateLimit({ windowMs:60000, limit:240, keyGenerator:(_req,res)=>res.locals.actor.id,
     standardHeaders:true,legacyHeaders:false,message:{message:'同步过于频繁，请稍后再试'} }))
-  router.use(handle(async (_req,res,next) => {
+  router.use(handle(async (req,res,next) => {
     const actor = res.locals.actor
-    if (actor.role === 'super_admin') throw bad(403, '请使用所属公司的员工账号')
+    if (actor.role === 'super_admin') {
+      if (req.method === 'GET' && req.path === '/session') return next()
+      throw bad(403, '请使用所属公司的员工账号')
+    }
     const snapshot = await loadIamCapabilitySnapshot(pool, actor)
     if (!capability(snapshot,'communication.read')) throw bad(403, '当前角色无权读取邮件同步数据')
     res.locals.desktopPermissions = snapshot

@@ -127,7 +127,7 @@ export function createDesktopSync(settings, createPool, logError) {
   }
   async function run() {
     const session=desktopSession(settings.home)
-    if (!session) return
+    if (!session || session.actor.role==='super_admin') return
     await pools.acquisition.query(openSchema)
     await ensureDesktopMailStops(pools.acquisition)
     for await (const rows of pages(async after=>{

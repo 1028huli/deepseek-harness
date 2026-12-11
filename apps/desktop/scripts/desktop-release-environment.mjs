@@ -1,5 +1,14 @@
 /** Resolve public release identifiers supplied by the packaging environment. */
 
+/**
+ * Select the application's name for the active bundle.
+ * @param {NodeJS.ProcessEnv} env - Packaging environment.
+ * @returns {string} Product name used by the executable and macOS bundle.
+ */
+export function desktopProductName(env) {
+  return env.DSH_TRADE_DESKTOP_PAYLOAD === undefined ? 'DeepSeek Harness' : 'DeepSeek Harness Trade'
+}
+
 /** Environment variable that supplies the Electron application identifier. */
 export const DESKTOP_APP_ID_ENV = 'DSH_DESKTOP_APP_ID'
 

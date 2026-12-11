@@ -34,27 +34,36 @@ export function companyBrowserSession(ctx, home) {
       void clearPeer()?.catch(error=>ctx.logger.warn('Company browser cleanup failed: '+error.name))
       return
     }
-    if (active?.key !== key) {
+    const platform = session.actor?.role === 'super_admin'
+    if (active?.key !== key || active.platform !== platform) {
       void clearPeer()?.catch(error=>ctx.logger.warn('Company browser cleanup failed: '+error.name))
-      active = {key,peer:ctx.connection.createPeer({principal:{kind:'owner'}})}
+      // Platform sign-in can load the shell without granting access to the bound company's local workspace.
+      const options = platform
+        ? {principal:{kind:'trade-platform'},interactions:'none'}
+        : {principal:{kind:'owner'}}
+      active = {key,platform,peer:ctx.connection.createPeer(options)}
     }
     clearTimeout(timer)
     timer = setTimeout(()=>{ void clearPeer()?.catch(error=>ctx.logger.warn('Company browser cleanup failed: '+error.name)) },
       Math.min(session.expiresAt-Date.now(), 8*3600000)).unref()
   }
   setSession(desktopSession(home))
+  function browserMatches(request, session) {
+    if (!isLocal(request) || !/^[0-9a-f]{64}$/.test(session?.browserDigest || '')) return false
+    const name = cookieName()+'='
+    const cookies = (header(request.headers,'cookie') || '').split(';').map(item=>item.trim())
+      .filter(item=>item.startsWith(name))
+    if (cookies.length!==1) return false
+    const value=cookies[0].slice(name.length)
+    if (!/^[0-9a-f]{64}$/.test(value)) return false
+    return timingSafeEqual(Buffer.from(digest(value),'hex'),Buffer.from(session.browserDigest,'hex'))
+  }
   ctx['connection.authentication'].register({
     authenticate(request) {
-      if (!active || !isLocal(request)) return
-      const name = cookieName()+'='
-      const cookies = (header(request.headers,'cookie') || '').split(';').map(item=>item.trim())
-        .filter(item=>item.startsWith(name))
-      if (cookies.length!==1) return
-      const value = cookies[0].slice(name.length)
-      if (!/^[a-f0-9]{64}$/.test(value)) return
-      const session = desktopSession(home)
-      if (session?.browserDigest!==active.key) return
-      if (timingSafeEqual(Buffer.from(digest(value),'hex'),Buffer.from(active.key,'hex'))) return active.peer
+      if (!active) return
+      const session=desktopSession(home)
+      if (session?.browserDigest!==active.key || (session.actor?.role==='super_admin')!==active.platform) return
+      if (browserMatches(request,session)) return active.peer
     },
   })
   ctx.effect(()=>clearPeer)
@@ -65,6 +74,10 @@ export function companyBrowserSession(ctx, home) {
   }
   return {
     isLocal,setSession,
+    platformAuthorized(request) {
+      const session=desktopSession(home)
+      return session?.actor?.role==='super_admin' && browserMatches(request,session)
+    },
     issue() {
       const value=randomBytes(32).toString('hex')
       return {value,browserDigest:digest(value)}

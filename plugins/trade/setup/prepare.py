@@ -75,14 +75,15 @@ def prepare():
                 target = runtime / 'backend' / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target)
+        npm_executable = shutil.which('npm') or 'npm'
         npm = ['ci', '--include=dev', '--no-audit', '--no-fund', '--prefer-offline']
         if (plugin / 'package-lock.json').exists():
-            subprocess.run(['npm', '--prefix', str(plugin), *npm], cwd=plugin, check=True)
-        subprocess.run(['npm', '--prefix', str(runtime), *npm], cwd=runtime, check=True)
-        subprocess.run(['npm', '--prefix', str(runtime), 'run', 'build', '--workspace', '@goodjob/integration-connector-sdk'], cwd=runtime, check=True)
+            subprocess.run([npm_executable, '--prefix', str(plugin), *npm], cwd=plugin, check=True)
+        subprocess.run([npm_executable, '--prefix', str(runtime), *npm], cwd=runtime, check=True)
+        subprocess.run([npm_executable, '--prefix', str(runtime), 'run', 'build', '--workspace', '@goodjob/integration-connector-sdk'], cwd=runtime, check=True)
         if name == 'dsh-acquisition':
-            subprocess.run(['npm', '--prefix', str(runtime), 'run', 'build', '--workspace', '@goodjob/local-runner'], cwd=runtime, check=True)
-        subprocess.run(['npm', '--prefix', str(plugin), 'run', 'build'], cwd=plugin, check=True)
+            subprocess.run([npm_executable, '--prefix', str(runtime), 'run', 'build', '--workspace', '@goodjob/local-runner'], cwd=runtime, check=True)
+        subprocess.run([npm_executable, '--prefix', str(plugin), 'run', 'build'], cwd=plugin, check=True)
 
 
 if __name__ == '__main__':

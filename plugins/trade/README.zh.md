@@ -33,11 +33,40 @@ pnpm run start:company-web
 
 首次登录会将数据目录绑定到该公司账号，另一个账号使用独立数据目录。发信、正文、附件和本机统计保存在 Mac 上。邮箱绑定、收件列表和已读状态通过公司接口共享，发信记录、营销进度、打开和退订等事件也通过该接口同步。邮箱授权码保存在各自的 Mac 上，需要查看正文时，在这台 Mac 配置邮箱并同步收件。打开 `/trade-admin/sync` 查看同步状态。
 
+## 构建 Apple Silicon 企业测试包
+
+准备 [Desktop 打包工具](../../apps/desktop/packaging/README.zh.md)和 Python。解压 MySQL Community Server 8.4 macOS ARM TAR 压缩包，暂存资源时使用解压目录。
+
+```sh
+pnpm install --frozen-lockfile
+export DSH_TRADE_DESKTOP_PAYLOAD="$(mktemp -d)/company-trade"
+node plugins/trade/setup/prepare-desktop.mjs "$DSH_TRADE_DESKTOP_PAYLOAD" /path/to/mysql-8.4-macos-arm64 https://47.112.218.113
+pnpm run package:desktop:mac:arm64:unsigned
+```
+
+打开测试 DMG，将 DeepSeek Harness Trade 拖入「应用程序」。使用管理员开通的公司账号登录。客户端自动启动仅监听回环地址的 MySQL，完全退出应用时停止它。
+
+## 构建 Windows 企业测试包
+
+在 Windows x64 开发者 PowerShell 中使用较短的源码路径，准备 [Desktop 打包工具](../../apps/desktop/packaging/README.zh.md)、Python，并将 Git for Windows 的 `patch.exe` 加入 PATH。解压 MySQL Community Server 8.4 Windows x64 noinstall ZIP。使用 C++ 构建工具中的 x64 `Microsoft.VC143.CRT` 可再发行目录。
+
+在 `apps/desktop/.env.windows` 配置企业测试包的独立 `DSH_DESKTOP_APP_ID` 和 Desktop 打包所需的测试更新策略地址。在源码目录之外选择一个尚未创建的绝对暂存路径。
+
+```powershell
+pnpm install --frozen-lockfile
+$env:DSH_TRADE_DESKTOP_PAYLOAD = 'C:\dsh-trade-payload'
+node plugins/trade/setup/prepare-desktop.mjs $env:DSH_TRADE_DESKTOP_PAYLOAD 'C:\mysql-8.4-winx64' 'https://47.112.218.113' 'C:\path\to\Microsoft.VC143.CRT'
+pnpm run package:desktop:win:x64:unsigned
+```
+
+打包器在 [Windows 未签名输出目录](../../apps/desktop/packaging/README.zh.md)生成内部测试 EXE。安装后打开企业登录页，客户端自动创建本机 MySQL 账号。MySQL 监听回环地址，从系统托盘完全退出客户端时停止。应用的 `workspace` 数据目录保存本机配置、数据库和日志，备份时请一起保留。
+
 ## 第一次打开侧边栏
 
 | 入口 | 可以做什么 |
 | --- | --- |
 | 业务看板 | 查看今日客户采集、邮箱验证、发信、回复以及近七天发信趋势。可打开悬浮助手查询工作台数据。 |
+| 公司管理 | 搜索自动化获客采集的公司，打开公司档案查看联系人和销售备注。 |
 | 邮件中心 | 在邮箱设置里绑定自己的收发件邮箱，再使用收件箱、草稿和发信任务。首次安装的邮件列表为空。 |
 | 自动化获客 | 使用「搜客」或「自动流获客」。执行实时搜索前，请在本机安装并登录支持的 Codex CLI，准备 Chrome 和网络连接。运行自动流时保持页面打开。 |
 | 客户管理 | 在采集总表里选择客户放入公海池，或领取到「我的客户」。成功发信后进入「沟通中」，可以继续记录成交、不合适和熟客状态，为熟客评 S/A/B/C 级。 |

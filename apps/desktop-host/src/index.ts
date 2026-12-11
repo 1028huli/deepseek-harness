@@ -1,6 +1,7 @@
 /** Launch the Desktop profile through the Web application and report its URL to Electron. */
 
 import { delimiter, isAbsolute, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
@@ -45,32 +46,64 @@ async function main(): Promise<void> {
   const { values, positionals: [pnpm, nodeBin] } = parseArgs({
     args: process.argv.slice(5),
     allowPositionals: true,
-    options: { 'frame-receiver-path': { type: 'string' } },
+    options: { 'frame-receiver-path': { type: 'string' }, 'company-trade-payload': { type: 'string' } },
   })
   const receiverPath = values['frame-receiver-path']
   if (receiverPath !== undefined && !isAbsolute(receiverPath)) throw new Error('--frame-receiver-path must be absolute')
   // Set before the launch-environment snapshot and profile evaluation; empty means the payload sits beside the runtime directory.
-  process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
+  const primaryRuntime = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
+  process.env.DSH_PRIMARY_RUNTIME = primaryRuntime
   const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
-  const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
-  reportSkippedBundles('dsh', profile)
-  const application = runProfile({
-    environment: loadLayeredEnv('dsh'),
-    profile: 'desktop',
-    resolvedProfile: { profile, installAnchor },
-    patchFiles: [],
-    args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
-    ...(pnpm === undefined ? {} : {
-      packageManager: {
-        command: process.execPath,
-        args: ['--expose-internals', pnpm],
-        env: {
-          ELECTRON_RUN_AS_NODE: '1',
-          DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
-          PATH: `${nodeBin ?? ''}${delimiter}${process.env.PATH ?? ''}`,
+  let stopCompanyTrade: (() => Promise<void>) | undefined
+  const application = (async () => {
+    const payload = values['company-trade-payload']
+    if (payload !== undefined) {
+      const home = process.env.DSH_HOME
+      if (!isAbsolute(payload) || home === undefined || !isAbsolute(home)) {
+        throw new Error('Company Desktop requires absolute resource and data directories')
+      }
+      const modulePath = pathToFileURL(join(payload, 'setup', 'desktop-runtime.mjs')).href
+      const { startCompanyTrade } = await import(modulePath) as {
+        startCompanyTrade(options: {
+          payload: string
+          home: string
+          profile: string
+          signal: AbortSignal
+          nodeExecutable: string
+        }): Promise<() => Promise<void>>
+      }
+      const nodeExecutable = join(primaryRuntime, 'dependencies', 'node', 'bin',
+        process.platform === 'win32' ? 'node.exe' : 'node')
+      stopCompanyTrade = await startCompanyTrade({
+        payload, home, profile: projectDir, signal: authentication.signal, nodeExecutable,
+      })
+      process.env.DSH_TRADE_NODE_EXECUTABLE = nodeExecutable
+      authentication.signal.throwIfAborted()
+    }
+    const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
+    reportSkippedBundles('dsh', profile)
+    return await runProfile({
+      environment: loadLayeredEnv('dsh'),
+      profile: 'desktop',
+      resolvedProfile: { profile, installAnchor },
+      patchFiles: [],
+      args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
+      ...(pnpm === undefined ? {} : {
+        packageManager: {
+          command: process.execPath,
+          args: ['--expose-internals', pnpm],
+          env: {
+            ELECTRON_RUN_AS_NODE: '1',
+            DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+            PATH: `${nodeBin ?? ''}${delimiter}${process.env.PATH ?? ''}`,
+          },
         },
-      },
-    }),
+      }),
+    })
+  })().catch(async (error: unknown) => {
+    try { await stopCompanyTrade?.() }
+    catch (stopError) { throw new AggregateError([error, stopError], 'Company Desktop startup and cleanup failed') }
+    throw error
   })
   let stopping: Promise<void> | undefined
   const dragReads = new Map<number, AbortController>()
@@ -84,7 +117,8 @@ async function main(): Promise<void> {
     await Promise.allSettled(dragTasks)
     // Startup failure is reported by main; shutdown only owns a tree that booted.
     const running = await application.catch(() => undefined)
-    await running?.shutdown.shutdown(0)
+    try { await running?.shutdown.shutdown(0) }
+    finally { await stopCompanyTrade?.() }
     await send({ type: 'shutdown-complete' })
     if (process.connected) process.disconnect()
     // A handle a disposed plugin left open would otherwise keep the Host alive past the shell's graceful

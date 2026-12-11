@@ -28,7 +28,7 @@ export function mount(holder, t) {
     '<link rel="stylesheet" href="/local-company-directory/panel.css"><main></main>'
   const main = root.querySelector('main'),
     life = new AbortController()
-  let rows = [],
+  let rows = null,
     query = '',
     page = 0,
     current = null,
@@ -53,7 +53,11 @@ export function mount(holder, t) {
     `<button type="button" data-action="${action}" ${extra}>${esc(t(label))}</button>`
   const field = (label, value) =>
     `<dl><dt>${esc(t(label))}</dt><dd>${value || '—'}</dd></dl>`
+  const columns = ['name', 'site', 'country', 'people', 'business']
+  const cell = (key, value) =>
+    `<td role="cell" class="${key}"><span class="cell-label" aria-hidden="true">${esc(t(key))}</span><span class="cell-value">${value || '—'}</span></td>`
   function drawTable() {
+    if (!rows) return
     const key = query.trim().toLowerCase(),
       filtered = rows.filter((r) =>
         [r.company, r.website, r.country, r.region, r.business].some((v) =>
@@ -62,30 +66,64 @@ export function mount(holder, t) {
       )
     const pages = Math.max(1, Math.ceil(filtered.length / size))
     page = Math.min(page, pages - 1)
+    const table = main.querySelector('table')
+    const empty = main.querySelector('.empty-state')
+    const noResults = filtered.length === 0
+    table.hidden = noResults
+    empty.hidden = !noResults
+    empty.querySelector('h2').textContent = t(key ? 'empty' : 'emptyDirectory')
+    empty.querySelector('p').hidden = Boolean(key)
+    empty.querySelector('button').hidden = !key
     main.querySelector('tbody').innerHTML =
       filtered
         .slice(page * size, (page + 1) * size)
         .map(
           (r) =>
-            `<tr><td><button class="link" data-id="${esc(r.id)}">${esc(r.company)}</button></td><td>${link(r.website) || '—'}</td><td>${esc([r.country, r.region].filter(Boolean).join(' · ')) || '—'}</td><td>${r.contactCount}</td><td>${esc(r.business) || '—'}</td></tr>`,
+            `<tr role="row">${cell('name', `<button type="button" class="link" data-id="${esc(r.id)}">${esc(r.company)}</button>`)}${cell('site', link(r.website))}${cell('country', esc([r.country, r.region].filter(Boolean).join(' · ')))}${cell('people', esc(r.contactCount))}${cell('business', esc(r.business))}</tr>`,
         )
-        .join('') || `<tr><td colspan="5">${esc(t('empty'))}</td></tr>`
-    main.querySelector('footer').innerHTML =
-      `<span>${filtered.length} ${esc(t('count'))} · ${page + 1}/${pages}</span><div>${button('prev', 'previous', page === 0 ? 'disabled' : '')} ${button('next', 'next', page + 1 === pages ? 'disabled' : '')}</div>`
+        .join('')
+    main.querySelector('.count').textContent = `${filtered.length} ${t(filtered.length === 1 ? 'countOne' : 'count')}`
+    main.querySelector('footer').hidden = pages <= 1
+    main.querySelector('.page-number').textContent = `${page + 1} / ${pages}`
+    main.querySelector('[data-action="prev"]').disabled = page === 0
+    main.querySelector('[data-action="next"]').disabled = page + 1 === pages
   }
   async function list() {
     const token = ++version
     current = null
-    main.innerHTML = `<header><h1>${esc(t('title'))}</h1>${button('refresh', 'refresh')}</header><section class="card"><div class="tools"><input type="search" aria-label="${esc(t('search'))}" placeholder="${esc(t('search'))}" value="${esc(query)}"></div><div class="scroll"><table><thead><tr>${['name', 'site', 'country', 'people', 'business'].map((k) => `<th>${esc(t(k))}</th>`).join('')}</tr></thead><tbody><tr><td colspan="5">${esc(t('loading'))}</td></tr></tbody></table></div><footer></footer></section>`
+    if (!main.querySelector('.directory')) {
+      main.innerHTML = `<header><h1>${esc(t('title'))}</h1>${button('refresh', 'refresh')}</header>
+        <section class="directory card">
+          <div class="tools"><input type="search" aria-label="${esc(t('search'))}" placeholder="${esc(t('search'))}" value="${esc(query)}"><span class="count" role="status"></span></div>
+          <div class="load-error" hidden><p class="error" role="alert"></p>${button('refresh', 'retry')}</div>
+          <div class="skeleton" role="status" aria-label="${esc(t('loading'))}"><span></span><span></span><span></span></div>
+          <div class="empty-state" hidden><h2></h2><p>${esc(t('emptyHint'))}</p>${button('clear', 'clearSearch')}</div>
+          <table role="table" hidden><thead role="rowgroup"><tr role="row">${columns.map((key) => `<th scope="col" role="columnheader" class="${key}">${esc(t(key))}</th>`).join('')}</tr></thead><tbody role="rowgroup"></tbody></table>
+          <footer hidden><span class="page-number" role="status"></span><div class="page-actions">${button('prev', 'previous')}${button('next', 'next')}</div></footer>
+        </section>`
+      drawTable()
+    }
+    const loading = main.querySelector('.skeleton')
+    const error = main.querySelector('.load-error')
+    const refresh = main.querySelector('header button')
+    refresh.setAttribute('aria-disabled', 'true')
+    error.hidden = true
+    loading.hidden = rows !== null
     try {
       const data = await api()
       if (token !== version) return
       rows = data.companies
       drawTable()
     } catch (e) {
-      if (token === version)
-        main.querySelector('tbody').innerHTML =
-          `<tr><td class="error" colspan="5">${esc(e.message)}</td></tr>`
+      if (token === version) {
+        error.querySelector('p').textContent = e.message
+        error.hidden = false
+      }
+    } finally {
+      if (token === version) {
+        loading.hidden = true
+        refresh.removeAttribute('aria-disabled')
+      }
     }
   }
   async function summary(refresh) {
@@ -138,7 +176,7 @@ export function mount(holder, t) {
   })
   main.addEventListener('click', async (e) => {
     const btn = e.target.closest('button')
-    if (!btn) return
+    if (!btn || btn.getAttribute('aria-disabled') === 'true') return
     if (btn.dataset.id) {
       void detail(btn.dataset.id)
       return
@@ -156,6 +194,14 @@ export function mount(holder, t) {
       case 'refresh':
         void list()
         break
+      case 'clear': {
+        const search = main.querySelector('input[type="search"]')
+        search.value = query = ''
+        page = 0
+        drawTable()
+        search.focus()
+        break
+      }
       case 'next':
         page++
         drawTable()

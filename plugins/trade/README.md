@@ -33,11 +33,40 @@ Open `http://127.0.0.1:23080/` and sign in with the company account issued by yo
 
 The first login binds the data directory to the company account. Use a separate directory for another account. Sending, message bodies, attachments, and local statistics stay on the Mac. Mailbox bindings, incoming message headers, and read status are shared through the company API, along with send records, marketing progress, and provider open and stop signals. Mailbox passwords stay on each Mac. Configure the mailbox on a Mac to download its message bodies there. Open `/trade-admin/sync` to view synchronization status.
 
+## Apple Silicon company test build
+
+Install the [Desktop packaging prerequisites](../../apps/desktop/packaging/README.md) and Python. Extract the MySQL Community Server 8.4 macOS ARM compressed TAR archive, then use its directory when staging the payload.
+
+```sh
+pnpm install --frozen-lockfile
+export DSH_TRADE_DESKTOP_PAYLOAD="$(mktemp -d)/company-trade"
+node plugins/trade/setup/prepare-desktop.mjs "$DSH_TRADE_DESKTOP_PAYLOAD" /path/to/mysql-8.4-macos-arm64 https://47.112.218.113
+pnpm run package:desktop:mac:arm64:unsigned
+```
+
+Open the test DMG and copy DeepSeek Harness Trade into Applications. Sign in using the company account issued by your administrator. The client starts its own loopback MySQL and stops it when you quit the app.
+
+## Windows company test build
+
+Build from a short checkout path in a Windows x64 Developer PowerShell with the [Desktop packaging prerequisites](../../apps/desktop/packaging/README.md), Python, and Git for Windows' `patch.exe` on PATH. Extract the MySQL Community Server 8.4 Windows x64 noinstall ZIP. Use the x64 `Microsoft.VC143.CRT` redistribution directory from the C++ build tools.
+
+Configure `apps/desktop/.env.windows` for a company test build with its own `DSH_DESKTOP_APP_ID` and the test policy origins required by Desktop packaging. Choose a new, absolute staging directory outside the checkout.
+
+```powershell
+pnpm install --frozen-lockfile
+$env:DSH_TRADE_DESKTOP_PAYLOAD = 'C:\dsh-trade-payload'
+node plugins/trade/setup/prepare-desktop.mjs $env:DSH_TRADE_DESKTOP_PAYLOAD 'C:\mysql-8.4-winx64' 'https://47.112.218.113' 'C:\path\to\Microsoft.VC143.CRT'
+pnpm run package:desktop:win:x64:unsigned
+```
+
+The builder writes an internal test EXE in the [Windows target's unsigned output](../../apps/desktop/packaging/README.md). The installed client opens company sign-in and provisions its own MySQL accounts. MySQL listens on the loopback interface and stops when the client quits from the tray. The app's `workspace` data directory contains local settings, databases, and logs. Keep those files together when backing up the workspace.
+
 ## First use
 
 | Sidebar entry | What you can do |
 | --- | --- |
 | Business dashboard | Review today's customer acquisition, email verification, sends, replies, and the seven-day sending trend. Open the floating assistant to ask about workspace data. |
+| Companies | Search companies collected by Customer acquisition and open a company to review its contacts and sales notes. |
 | Mail center | Connect your own mailbox in mail settings to use the inbox, drafts, and sending tasks. The message list starts empty. |
 | Customer acquisition | Search for leads or run an automated flow. For live searches, install and sign in to a supported Codex CLI and provide Chrome and network access. Keep the page open during automated flows. |
 | Customers | Select collected leads for the public pool, then claim customers for follow-up. Successful sends move them to the communication stage. Record negotiations, unsuitable customers, and regular customers with S/A/B/C ratings. |

@@ -191,6 +191,11 @@ export async function apply(ctx) {
     issueCookie(res, session.token, { expires: session.expires })
       .redirect(useOwner ? '/' : landingPage(session.actor.role))
   }))
+  app.get(base + '/panel', handle(async (req, res) => {
+    if (req.get('sec-fetch-dest') !== 'iframe') return res.redirect('/')
+    if (!await readSession(req)) return res.status(401).send('请先登录公司账号')
+    res.sendFile(join(publicDir, 'index.html'))
+  }))
   app.get([base, platformPage, companyPage, employeePage], handle(async (req, res) => {
     const session = await readSession(req)
     if (!session) return res.redirect(loginPage)
@@ -290,15 +295,15 @@ export async function apply(ctx) {
   app.patch(
     api + '/account',
     handle(async (req, res) => {
+      const { actor, digest: sessionDigest } = res.locals
       const input = z
         .object({
           currentPassword: z.string().min(1).max(128),
           email: z.string().trim().toLowerCase().email().max(180).optional(),
-          newPassword: z.string().min(12).max(128).optional(),
+          newPassword: z.string().min(actor.role === 'super_admin' ? 6 : 12).max(128).optional(),
         })
         .strict()
         .parse(req.body)
-      const { actor, digest: sessionDigest } = res.locals
       if (input.email !== undefined && aliasFor(actor)) throw bad(400, '此账号使用固定登录名')
       const [[user]] = await pool.execute(
         "SELECT email,password_hash FROM users WHERE id=? AND auth_version=? AND status='active'",

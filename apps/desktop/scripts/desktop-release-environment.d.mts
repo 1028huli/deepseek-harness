@@ -1,3 +1,10 @@
+/**
+ * Select the application's name for the active bundle.
+ * @param env - Packaging environment.
+ * @returns Product name used by the executable and macOS bundle.
+ */
+export function desktopProductName(env: NodeJS.ProcessEnv): string
+
 /** Environment variable that supplies the Electron application identifier. */
 export const DESKTOP_APP_ID_ENV: 'DSH_DESKTOP_APP_ID'
 

@@ -7,7 +7,7 @@ const entry = query.get('section')
 let initialDashboardCustomer = entry === 'dashboard' ? query.get('customer') : null
 let initialDashboardMail = entry === 'dashboard' ? query.get('mail') : null
 const loginPage = '/trade-admin/login'
-const atLogin = window.location.pathname === loginPage
+const atLogin = ['/', '/index.html', loginPage].includes(window.location.pathname)
 
 const el = (id) => document.getElementById(id)
 const content = el('content'),
@@ -249,14 +249,16 @@ function navigation(data) {
   el('workspace').textContent = data.workspaceName || '平台管理'
   const tabs = platform
     ? { companies: '公司管理', staff: '所有员工', account: '账号设置' }
-    : { ...(data.dashboard && {dashboard:'业务看板'}), ...(data.operations && {operations:'经营看板'}),
-      ...areas, ...(data.actor.role === 'admin' && { ark: '火山技能密钥' }), account: '账号设置' }
+    : entry === 'management'
+      ? { members: '员工管理', account: '账号设置' }
+      : { ...(data.dashboard && {dashboard:'业务看板'}), ...(data.operations && {operations:'经营看板'}),
+        ...areas, ...(data.actor.role === 'admin' && { ark: '火山技能密钥' }), account: '账号设置' }
   if (area === 'dashboard' && !data.dashboard) area = ''
   if (area === 'operations' && !data.operations) area = ''
   if (!area) {
     if (platform) area = entry === 'staff' ? 'staff' : 'companies'
     else if (entry === 'models') area = 'models'
-    else if (entry === 'staff' && data.company) area = 'members'
+    else if ((entry === 'staff' || entry === 'management') && data.company) area = 'members'
     else if (entry === 'runs') area = 'runs'
     else if (entry === 'customers') area = 'customers'
     else if (entry === 'knowledge' && !data.apiClient) area = 'knowledge'
@@ -326,8 +328,8 @@ async function renderAccount(version) {
             maxLength: 128,
             autocomplete: 'current-password',
           }),
-          field('newPassword', '新密码（至少 12 位，留空保留）', 'password', {
-            minLength: 12,
+          field('newPassword', actor.role === 'super_admin' ? '新密码（至少 6 位，留空保留）' : '新密码（至少 12 位，留空保留）', 'password', {
+            minLength: actor.role === 'super_admin' ? 6 : 12,
             maxLength: 128,
             required: false,
           }),
@@ -765,6 +767,10 @@ async function reload() {
   const version = ++renderVersion
   const data = await api('overview' + (selected ? '?company=' + encodeURIComponent(selected) : ''))
   if (version !== renderVersion) return
+  if (entry === 'management' && data.actor.role !== 'admin' && data.actor.role !== 'super_admin') {
+    notice('当前账号没有管理后台权限。')
+    return
+  }
   login.hidden = true
   content.hidden = false
   document.documentElement.lang = 'zh-CN'
