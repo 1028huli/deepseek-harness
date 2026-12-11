@@ -56,9 +56,10 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
   })
   app.post(base+'/api/model-chat',express.json({limit:'1mb'}))
   app.use(express.json({limit:'8kb'}))
-  app.get([...rootPages],(_req,res)=>res.sendFile(join(publicDir,'index.html')))
+  app.get('/',(_req,res)=>res.sendFile(join(publicDir,'index.html')))
+  app.get([base,base+'/',base+'/index.html',login,base+'/workspace',base+'/company',base+'/platform'],
+    (_req,res)=>res.redirect('/'))
   app.use(base,express.static(publicDir,{redirect:false,index:false}))
-  app.get([base,base+'/',login,base+'/workspace',base+'/company',base+'/platform'],(_req,res)=>res.redirect('/'))
   app.get(panel,(req,res)=>{
     if (req.get('sec-fetch-dest')!=='iframe') return res.redirect('/')
     if (!signedIn(req,desktopSession(home))) return res.status(401).send('请先登录公司账号')
@@ -166,10 +167,15 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
   ctx.effect(()=>ctx.on('webserver/request',async (req,res,next)=>{
     const url=new URL(req.url || '/','http://localhost')
     if (['GET','HEAD'].includes(req.method) && rootPages.has(url.pathname) && browser.isLocal(req)
-        && !url.searchParams.has('token') && !url.searchParams.has('login')
-        && !signedIn(req,desktopSession(home))) {
-      app(req,res)
-      return
+        && !url.searchParams.has('token') && !url.searchParams.has('login')) {
+      if (url.pathname==='/index.html') {
+        res.writeHead(302,{Location:'/','Cache-Control':'no-store'}).end()
+        return
+      }
+      if (!signedIn(req,desktopSession(home))) {
+        app(req,res)
+        return
+      }
     }
     return next()
   }))
