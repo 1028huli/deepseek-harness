@@ -256,10 +256,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   }
 
   return (
-    <div ref={card} className={styles['editor']}>
-      {/* The two names of the route sit side by side, as do the protocol and
-          the endpoint whose example it decides; a narrow card stacks each pair. */}
-      <div className={styles['fieldPair']}>
+    <div ref={card} className={managed ? `${styles['editor']} ${styles['managedEditor']}` : styles['editor']}>
+      <div className={managed ? styles['managedFields'] : styles['fieldPair']}>
         {managed ? null : <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('customRoute')}</span>
           <input
@@ -295,20 +293,26 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
             onChange={(event) => { setDisplayName(event.target.value) }}
           />
         </div>
+        {managed ? <label className={styles['field']}>
+          <span className={styles['fieldLabel']}>{t('modelId')}</span>
+          <input className={styles['input']} value={singleModel} disabled={disabled} maxLength={200}
+            aria-invalid={reported('models')} onChange={(event) => { setSingleModel(event.target.value) }} />
+          {reported('models') ? <span className={styles['error']}>{t('modelIdRequired')}</span> : null}
+        </label> : null}
       </div>
-      <div className={styles['fieldPair']}>
-        <div className={styles['field']}>
+      <div className={managed ? styles['field'] : styles['fieldPair']}>
+        {managed ? null : <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('customApi')}</span>
           <select
             className={`${styles['input']} ${styles['selectInput']}`}
             value={protocol}
             aria-label={t('customApi')}
-            disabled={profileDisabled || managed !== undefined}
+            disabled={profileDisabled}
             onChange={(event) => { setProtocol(event.target.value) }}
           >
             {protocols.map(choice => <option key={choice} value={choice}>{protocolLabel(t, choice)}</option>)}
           </select>
-        </div>
+        </div>}
         <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('baseUrl')}</span>
           <input
@@ -325,6 +329,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           {baseUrlInvalid ? <p className={styles['error']}>{t('customBaseUrlInvalid')}</p> : null}
           {/* An address of spaces alone is already reported as no valid URL. */}
           {reported('baseURL') && !baseUrlInvalid ? <p className={styles['error']}>{t('customNeedsBaseUrl')}</p> : null}
+          {managed ? <span className={styles['managedProtocol']}>{t('customApi')} · {protocolLabel(t, protocol)}</span> : null}
         </div>
       </div>
       <div className={styles['field']}>
@@ -350,18 +355,10 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           ? null
           : <p className={styles[keyMissing && !reported('key') ? 'advancedHint' : 'error']}>{t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)}</p>}
       </div>
-      {managed ? <>
-        <label className={styles['field']}>
-          <span className={styles['fieldLabel']}>{t('modelId')}</span>
-          <input className={styles['input']} value={singleModel} disabled={disabled} maxLength={200}
-            aria-invalid={reported('models')} onChange={(event) => { setSingleModel(event.target.value) }} />
-          {reported('models') ? <span className={styles['error']}>{t('modelIdRequired')}</span> : null}
-        </label>
-        <label className={styles['fieldLabel']}>
-          <input type="checkbox" checked={enabled} disabled={disabled} onChange={(event) => { setEnabled(event.target.checked) }} />
-          {' '}{managed.enabledLabel}
-        </label>
-      </> : <ModelListEditor
+      {managed ? <label className={styles['fieldLabel']}>
+        <input type="checkbox" checked={enabled} disabled={disabled} onChange={(event) => { setEnabled(event.target.checked) }} />
+        {' '}{managed.enabledLabel}
+      </label> : <ModelListEditor
         models={models}
         onChange={setModels}
         collapsible={false}

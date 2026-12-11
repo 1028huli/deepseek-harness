@@ -271,11 +271,28 @@
 }
 
 /* Two fields that describe one thing sit side by side while the card has room. */
-.fieldPair {
+.fieldPair,
+.managedFields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 12px;
+}
+
+.managedEditor {
+  container-type: inline-size;
+}
+
+@container (width <= 380px) {
+  .managedFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.managedProtocol {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .fieldPair select.input {

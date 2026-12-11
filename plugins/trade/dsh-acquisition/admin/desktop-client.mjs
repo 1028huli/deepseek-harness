@@ -144,7 +144,8 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
     const lifetime=new AbortController()
     res.once('close',()=>lifetime.abort())
     const response=await desktopApiResponse(settings,path+url.search,{
-      token:session.token,method:req.method,body:req.method==='GET'?undefined:req.body,signal:lifetime.signal,modelOwner:req.get('x-trade-model-owner'),
+      token:session.token,method:req.method,body:req.method==='GET'?undefined:req.body,signal:lifetime.signal,
+      modelOwner:req.get('x-trade-model-owner'),keyOwner:req.get('x-trade-key-owner'),
     })
     const current=desktopSession(home)
     if (current?.token===session.token) {

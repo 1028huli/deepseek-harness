@@ -16,7 +16,6 @@ window.__ModuleLoader__.load({
     const id = 'trade-admin'
     const api = () => import('/trade-admin/account-client.js')
     const openLogin = () => window.location.replace('/trade-admin/login?workspace=owner')
-    const workspaceWindows = new Set()
     const copy = {
       zh: {
         title: '管理后台',
@@ -25,6 +24,7 @@ window.__ModuleLoader__.load({
         signOut: '退出登录',
         settings: '设置',
         accountSettings: '账号设置',
+        models: '配置模型',
         modelLabels: {
           intro: '新会话优先使用公司默认模型。你也可以添加自己的 OpenAI 兼容提供商。',
           signedOut: '请从左下角登录公司账号来配置模型。',
@@ -57,6 +57,7 @@ window.__ModuleLoader__.load({
         signOut: 'Sign out',
         settings: 'Settings',
         accountSettings: 'Account settings',
+        models: 'Configure models',
         modelLabels: {
           intro: 'New conversations use the company default. You can also add your own OpenAI-compatible provider.',
           signedOut: 'Sign in to your company account from the sidebar to configure models.',
@@ -249,7 +250,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function AccountMenu({ t, wide, openSettings, settingsShortcut }) {
+    function AccountMenu({ t, wide, openSettings, settingsShortcut, platformOnly, renderFactorySlot }) {
       const [state, retry] = useTradeAccount()
       const [open, setOpen] = useState(false)
       const [dialog, setDialog] = useState('')
@@ -259,20 +260,7 @@ window.__ModuleLoader__.load({
       const signedIn = state.status === 'signedIn'
       const account = state.account
       useEffect(() => {
-        if (account?.role !== 'super_admin') return
-        const receive = (event) => {
-          if (event.origin !== window.location.origin || !workspaceWindows.has(event.source)) return
-          const { type, companyId } = event.data || {}
-          if (type === 'trade-admin:open-company-models' && typeof companyId === 'string' &&
-            /^[a-zA-Z0-9_-]{1,64}$/.test(companyId)) {
-            openSettings('models', 'company:' + companyId)
-          }
-        }
-        window.addEventListener('message', receive)
-        return () => window.removeEventListener('message', receive)
-      }, [account?.role, openSettings])
-      useEffect(() => {
-        if (!account || account.apiClient) return
+        if (!account || account.apiClient || platformOnly) return
         const controller = new AbortController()
         api()
           .then((client) =>
@@ -287,7 +275,8 @@ window.__ModuleLoader__.load({
               setNotice(t('modelsUnavailable'))
           })
         return () => controller.abort()
-      }, [account, t])
+      }, [account, platformOnly, t])
+      if (platformOnly && (account?.role !== 'super_admin' || !account.apiClient)) return null
       const signOut = async () => {
         setPending(true)
         try {
@@ -304,8 +293,8 @@ window.__ModuleLoader__.load({
       }
       const items = [
         {
-          id: 'settings',
-          label: t('settings'),
+          id: platformOnly ? 'models' : 'settings',
+          label: t(platformOnly ? 'models' : 'settings'),
           icon: h(IconSettingsOutlineRegular, { size: 14 }),
           shortcut: settingsShortcut,
         },
@@ -371,7 +360,9 @@ window.__ModuleLoader__.load({
           },
         }),
         notice && h(Toast, { text: notice, onDone: () => setNotice('') }),
-        dialog &&
+        dialog === 'models'
+          ? h(ModelDialog, { t, renderFactorySlot, onClose: () => setDialog('') })
+          : dialog &&
           h(
             Modal,
             {
@@ -390,6 +381,11 @@ window.__ModuleLoader__.load({
             }),
           ),
       )
+    }
+
+    function PlatformAccountMenu({ useRemoteAccess, ...props }) {
+      const hostSettings = useRemoteAccess('settings/describe')
+      return hostSettings ? null : h(AccountMenu, { ...props, platformOnly: true })
     }
 
     function icon({ active, size }) {
@@ -415,15 +411,23 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function Workspace({ t }) {
+    function Workspace({ t, renderFactorySlot }) {
       const frame = useRef(null)
+      const [modelScope, setModelScope] = useState(null)
       useEffect(() => {
-        const source = frame.current?.contentWindow
-        if (!source) return
-        workspaceWindows.add(source)
-        return () => workspaceWindows.delete(source)
+        const receive = (event) => {
+          if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return
+          const { type, companyId } = event.data || {}
+          if (type !== 'trade-admin:open-models') return
+          if (companyId === undefined) setModelScope('')
+          else if (typeof companyId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(companyId)) setModelScope(companyId)
+        }
+        window.addEventListener('message', receive)
+        return () => window.removeEventListener('message', receive)
       }, [])
-      return h('iframe', {
+      const closeModels = () => setModelScope(null)
+      return [h('iframe', {
+        key: 'management',
         ref: frame,
         title: t('title'),
         src: '/trade-admin/panel?section=management',
@@ -435,7 +439,21 @@ window.__ModuleLoader__.load({
           minHeight: 0,
           display: 'block',
         },
-      })
+      }), modelScope !== null && h(ModelDialog, {
+        key: 'models', t, company: modelScope, renderFactorySlot, onClose: closeModels,
+      })]
+    }
+
+    function ModelDialog({ t, company, renderFactorySlot, onClose }) {
+      return h(Modal, {
+        open: true, title: t('models'), closeLabel: t('close'), onClose,
+        className: 'trade-model-dialog', contentClassName: 'trade-model-dialog-content', bodyClassName: 'trade-model-dialog-body',
+      },
+        renderFactorySlot('settings.models.managed', {
+          initialAction: company ? 'company:' + company : undefined,
+          presentation: 'dialog',
+        }, { fallback: h('p', { role: 'alert' }, t('modelsUnavailable')) }),
+      )
     }
 
     function modelSettings(t) {
@@ -581,6 +599,9 @@ window.__ModuleLoader__.load({
             },
             AccountMenu,
           ),
+        )
+        ctx.slots.inject('sidebar.footer.action', () =>
+          ctx.slots.register({ name: 'sidebar.footer.action', id: 'trade-platform-account', locale: id }, PlatformAccountMenu),
         )
         ctx.slots.inject('settings.section', () =>
           ctx.slots.register(

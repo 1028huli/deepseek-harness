@@ -13,6 +13,8 @@ import styles from './ModelsSection.module.css'
 export interface ManagedModelsSectionProps extends Pick<SettingsSectionOwnerProps, 'initialAction'> {
   source: ManagedModelSettings
   t: (key: ModelsKey) => string
+  /** Dialogs supply their own title and use the account selector as the introduction. */
+  presentation?: 'dialog' | 'section'
 }
 
 /**
@@ -20,7 +22,7 @@ export interface ManagedModelsSectionProps extends Pick<SettingsSectionOwnerProp
  * @param props - managed settings source, entry action and localized copy.
  * @returns the Models section with inline edit and add cards.
  */
-export function ManagedModelsSection({ source, t, initialAction }: ManagedModelsSectionProps): ReactNode {
+export function ManagedModelsSection({ source, t, initialAction, presentation = 'section' }: ManagedModelsSectionProps): ReactNode {
   const [view, setView] = useState<ManagedModelView>()
   const [company, setCompany] = useState(() => initialAction?.match(/^company:([a-zA-Z0-9_-]{1,64})$/)?.[1] ?? '')
   const [error, setError] = useState<string>()
@@ -99,10 +101,10 @@ export function ManagedModelsSection({ source, t, initialAction }: ManagedModels
   }
 
   return <div className={styles['section']}>
-    <div className={styles['sectionHeader']}>
-      <h2 className={styles['title']}>{t('title')}</h2>
+    {presentation === 'section' || view?.kind === 'signed-out' ? <div className={styles['sectionHeader']}>
+      {presentation === 'section' ? <h2 className={styles['title']}>{t('title')}</h2> : null}
       <p className={styles['intro']}>{source.label(view?.kind === 'signed-out' ? 'signedOut' : view?.kind === 'administrator' ? 'administrator' : 'intro')}</p>
-    </div>
+    </div> : null}
     {platform ? <label className={styles['field']}>
       <span className={styles['fieldLabel']}>{source.label('modelScope')}</span>
       <select className={`${styles['input']} ${styles['selectInput']}`} value={company}
@@ -117,7 +119,7 @@ export function ManagedModelsSection({ source, t, initialAction }: ManagedModels
       <Button variant="outline" onClick={refresh}>{t('retry')}</Button>
     </div>}
     {target && error === undefined ? <>
-      <ul className={styles['rows']}>
+      {rows.length ? <ul className={styles['rows']}>
         {rows.map((row) => {
           const open = edit === row.id
           return <li key={row.id} className={`${styles['rowCard']} ${open ? styles['rowCardOpen'] : ''}`}>
@@ -140,7 +142,7 @@ export function ManagedModelsSection({ source, t, initialAction }: ManagedModels
             {open ? editor(target, row) : null}
           </li>
         })}
-      </ul>
+      </ul> : null}
       {edit === true ? <div className={styles['addCard']}>
         <h3 className={styles['rowName']}>{t('addCustom')}</h3>
         {editor(target)}

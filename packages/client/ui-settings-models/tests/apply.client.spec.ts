@@ -101,6 +101,24 @@ describe('ui-settings-models apply', () => {
     }
   })
 
+  it('offers the managed editor to restricted clients without their Host setting', async () => {
+    const { ctx, slots } = await bench()
+    const registerFactory = vi.spyOn(SlotRegistry.prototype, 'registerFactory')
+    declare(slots)
+    ctx.provide('managedModelSettings', {
+      label: () => '', subscribe: () => () => {},
+      read: async () => ({ kind: 'signed-out' as const }), save: async () => {}, remove: async () => {},
+      setDefault: async () => {},
+    })
+    try {
+      await ctx.plugin({ inject: [...inject], apply }, syncedConfig<ModelsConfig>({ managedProviders: false })).await()
+      expect(registerFactory).toHaveBeenCalledWith(expect.objectContaining({ name: 'settings.models.managed' }), expect.any(Function))
+    } finally {
+      registerFactory.mockRestore()
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('keeps manual credential onboarding available when automatic onboarding is off', async () => {
     const { ctx, slots } = await bench()
     declare(slots)

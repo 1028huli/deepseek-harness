@@ -4,6 +4,7 @@ import { mountKnowledge } from './knowledge.js'
 
 const query = new URLSearchParams(window.location.search)
 const entry = query.get('section')
+const embeddedManagement = entry === 'management' && window.parent !== window
 let initialDashboardCustomer = entry === 'dashboard' ? query.get('customer') : null
 let initialDashboardMail = entry === 'dashboard' ? query.get('mail') : null
 const loginPage = '/trade-admin/login'
@@ -40,6 +41,7 @@ function notice(message = '') {
   active.hidden = !message
 }
 function loggedOut() {
+  document.documentElement.classList.remove('embedded-management')
   disposeDashboard?.()
   disposeDashboard = undefined
   selected = ''
@@ -99,10 +101,10 @@ function button(text, fn) {
 function row(title, detail, metric, actions) {
   const line = node('div', undefined, 'row'),
     label = node('div')
-  label.append(node('div', title), node('div', detail, 'sub'))
+  label.append(node('div', title, 'row-name'), node('div', detail, 'sub'))
   const controls = node('div', undefined, 'actions')
   controls.append(...actions)
-  line.append(label, node('span', metric), controls)
+  line.append(label, node('span', metric, 'row-metric'), controls)
   el('rows').append(line)
 }
 const field = (key, label, type, options = {}) => ({ key, label, type, ...options })
@@ -250,7 +252,7 @@ function navigation(data) {
   const tabs = platform
     ? { companies: '公司管理', staff: '所有员工', account: '账号设置' }
     : entry === 'management'
-      ? { members: '员工管理', account: '账号设置' }
+      ? { members: '员工管理', ark: '火山技能密钥', account: '账号设置' }
       : { ...(data.dashboard && {dashboard:'业务看板'}), ...(data.operations && {operations:'经营看板'}),
         ...areas, ...(data.actor.role === 'admin' && { ark: '火山技能密钥' }), account: '账号设置' }
   if (area === 'dashboard' && !data.dashboard) area = ''
@@ -269,7 +271,7 @@ function navigation(data) {
   menu.replaceChildren(
     ...Object.entries(tabs)
       .filter(([key]) => (key !== 'members' || data.company)
-        && (!data.apiClient || !['knowledge', 'ark'].includes(key)))
+        && (!data.apiClient || key !== 'knowledge'))
       .map(([key, name]) => {
         const tab = button(name, async () => {
           if (platform) {
@@ -317,6 +319,7 @@ async function renderAccount(version) {
   if (version !== renderVersion) return
   el('summary').textContent = actor.companyName || '平台账号'
   row(actor.name, actor.login, '', [
+    ...(window.parent !== window ? [button('我的模型', () => openModels())] : []),
     button('修改账号或密码', () =>
       form(
         '修改账号或密码',
@@ -342,6 +345,10 @@ async function renderAccount(version) {
       ),
     ),
   ])
+}
+
+function openModels(companyId) {
+  window.parent.postMessage({ type: 'trade-admin:open-models', companyId }, window.location.origin)
 }
 const roleLabel = { admin: '公司管理员', manager: '销售经理', sales: '业务员' }
 function memberActions(member, path, allowReset, actor) {
@@ -773,6 +780,7 @@ async function reload() {
   }
   login.hidden = true
   content.hidden = false
+  document.documentElement.classList.toggle('embedded-management', embeddedManagement)
   document.documentElement.lang = 'zh-CN'
   el('logout').hidden = false
   el('user').textContent = data.actor.name
@@ -780,6 +788,7 @@ async function reload() {
   el('back').hidden = !selected
   el('rows').replaceChildren()
   navigation(data)
+  el('rows').classList.toggle('company-list', embeddedManagement && Boolean(data.tenants))
   const inDashboard = area === 'dashboard' && Boolean(data.dashboard)
   const inOperations = area === 'operations' && Boolean(data.operations)
   const inKnowledge = area === 'knowledge' && Boolean(data.workspaceName)
@@ -809,7 +818,7 @@ async function reload() {
   }
   if (area === 'account') {
     await renderAccount(version)
-    if (data.actor.role === 'super_admin' && !data.apiClient && version === renderVersion)
+    if (data.actor.role === 'super_admin' && version === renderVersion)
       await renderArkKeys(version, data.actor)
     return
   }
@@ -841,20 +850,17 @@ async function reload() {
             await reload()
           }),
           button('配置模型', async () => {
-            if (window.parent !== window && !data.apiClient) {
-              window.parent.postMessage({ type: 'trade-admin:open-company-models', companyId: t.id }, window.location.origin)
-              return
-            }
+            if (window.parent !== window) return openModels(t.id)
             selected = t.id
             platformModels = true
             await reload()
           }),
-          ...(!data.apiClient ? [button('火山技能密钥', async () => {
+          button('火山技能密钥', async () => {
             selected = t.id
             platformModels = false
             area = 'companyArk'
             await reload()
-          })] : []),
+          }),
           button('调整名额', () =>
             form('调整人数上限 · ' + t.name, [seatField(t.seatLimit)], (d) =>
               api('companies/' + t.id + '/seats', 'PATCH', { seatLimit: Number(d.seatLimit) }),

@@ -54,13 +54,14 @@ export function bindDesktop(home, actor) {
 }
 
 /** Request a company API response without exposing the remote session to the browser. */
-export function desktopApiResponse(settings, path, { token, body, signal, method, modelOwner, accept, idempotencyKey, lastEventId, timeoutMs=12000 }={}) {
+export function desktopApiResponse(settings, path, { token, body, signal, method, modelOwner, keyOwner, accept, idempotencyKey, lastEventId, timeoutMs=12000 }={}) {
   return fetch(settings.server+'/trade-admin/api/'+path,{
     method:method ?? (body===undefined?'GET':'POST'),redirect:'error',
     headers:{
       ...(body===undefined ? {} : {'content-type':'application/json','x-trade-request':'1'}),
       ...(token ? {cookie:'trade_admin_session='+token} : {}),
       ...(modelOwner ? {'x-trade-model-owner':modelOwner} : {}),
+      ...(keyOwner ? {'x-trade-key-owner':keyOwner} : {}),
       ...(accept ? {accept} : {}),
       ...(idempotencyKey ? {'idempotency-key':idempotencyKey} : {}),
       ...(lastEventId ? {'last-event-id':lastEventId} : {}),

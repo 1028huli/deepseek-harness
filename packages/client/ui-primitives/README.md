@@ -37,6 +37,8 @@ This package is a dynamic plugin package with `immediately: true`, and its code 
 
 Compose feature UI from these atoms whenever the web client needs a standard control or an agent-output renderer. They render through React only and take `--dsw-*` design tokens from the theme, so they fit any plugin without importing the theme or the slot system.
 
+`Modal.bodyClassName` can make the body scroll independently when the caller caps the dialog height. The heading and close button then stay above the scroll region.
+
 <a id="component-catalog"></a>
 ### Component catalog
 

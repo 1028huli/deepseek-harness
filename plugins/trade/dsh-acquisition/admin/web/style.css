@@ -209,6 +209,114 @@ footer {
   color: var(--accent);
   border-color: var(--accent);
 }
+
+.embedded-management .bar,
+.embedded-management main {
+  padding-inline: clamp(16px, 3.5vw, 36px);
+}
+
+.embedded-management .bar {
+  justify-content: space-between;
+  padding-block: 10px;
+}
+
+.embedded-management .company-brand {
+  display: none;
+}
+
+.embedded-management main {
+  padding-block: 24px;
+}
+
+.embedded-management #areas {
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 24px;
+  padding: 4px;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.embedded-management #areas button {
+  padding: 5px 12px;
+  border-color: transparent;
+  font-weight: 500;
+}
+
+.embedded-management #areas button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent);
+}
+
+.embedded-management #summary {
+  margin-block: 6px 16px;
+}
+
+.company-list {
+  display: grid;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+}
+
+.company-list .row,
+.company-list .empty {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.company-list .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px 16px;
+}
+
+.company-list .row-name {
+  font-weight: 500;
+}
+
+.company-list .row-metric {
+  justify-self: end;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--accent);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.company-list .actions {
+  grid-column: 1 / -1;
+  gap: 8px;
+}
+
+.company-list .actions button {
+  padding: 6px 10px;
+}
+
+@media (min-width: 930px) {
+  .company-list .row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .company-list .actions {
+    grid-column: auto;
+    justify-content: flex-end;
+  }
+}
+
+@media (hover: hover) {
+  .embedded-management #areas button:hover,
+  .company-list .actions button:hover {
+    background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  }
+}
+
 .facts {
   margin-bottom: 16px;
   overflow-wrap: anywhere;

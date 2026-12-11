@@ -3,17 +3,19 @@ const identifier = '[A-Za-z0-9_.:@-]{1,128}'
 const company = 'companies/' + identifier
 const models = '(?:' + company + '/)?models'
 const members = company + '/members'
+const arkKeys = '(?:platform|' + company + ')/ark-keys'
+const arkKey = arkKeys + '/(?:seedream|seedance)'
 const business = 'business/(?:customers|directory|runs)'
 const dashboard = 'business/dashboard'
 
 const operations = {
-  GET: ['overview', 'platform/members', models, business, 'business/customers/' + identifier, 'operations/(?:plan|progress)'],
+  GET: ['overview', 'platform/members', models, arkKeys, business, 'business/customers/' + identifier, 'operations/(?:plan|progress)'],
   POST: ['companies', company + '/admin', members, members + '/' + identifier + '/reset-password',
     models, 'model-chat', 'business/customers', 'business/runs'],
   PATCH: ['account', company + '/seats', members + '/' + identifier, models + '/' + identifier,
     'business/(?:customers|directory)/' + identifier],
-  PUT: [models + '/default', 'operations/plan'],
-  DELETE: [models + '/' + identifier],
+  PUT: [models + '/default', 'operations/plan', arkKey],
+  DELETE: [models + '/' + identifier, arkKey],
 }
 
 const matchers = new Map(Object.entries(operations).map(([method, paths]) => [

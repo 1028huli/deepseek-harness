@@ -20,6 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { ModelsSection } from './ModelsSection.tsx'
 import { ManagedModelsSection } from './ManagedModelsSection.tsx'
+import type { ManagedModelsSectionProps } from './ManagedModelsSection.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
 import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
@@ -86,15 +87,18 @@ export const inject = [
 export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-models: copy dictionaries')
   const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
-  if (config.managedProviders?.get() === true) {
-    ctx.inject(['managedModelSettings'], (scope) => {
+  const managed = config.managedProviders?.get() === true
+  ctx.inject(['managedModelSettings'], (scope) => {
+    const injectManaged = (): Pick<ManagedModelsSectionProps, 'source' | 't'> => ({ source: scope.managedModelSettings, t })
+    scope.slots.registerFactory({ name: 'settings.models.managed', scope: 'root', inject: injectManaged }, ManagedModelsSection)
+    if (managed) {
       scope.slots.inject('settings.section', () => scope.slots.register({
         name: 'settings.section', id: 'models', order: 10, label: () => t('nav'),
-        inject: () => ({ source: scope.managedModelSettings, t }),
+        inject: injectManaged,
       }, ManagedModelsSection))
-    })
-    return
-  }
+    }
+  })
+  if (managed) return
   const nativeShell = 'dshDesktop' in globalThis
   // Whether the official-DeepSeek step opens on its own; the native shell owns its own onboarding.
   const automatic: ObservableSnapshot<boolean> = {

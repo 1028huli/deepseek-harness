@@ -30,6 +30,13 @@ test('platform sign-in uses the Web root and opens administration within the she
     assert.equal(options.headers.cookie, 'trade_admin_session=' + token)
     if (path === '/trade-admin/api/desktop-sync/session') return Response.json(actor)
     if (path === '/trade-admin/api/overview') return Response.json({ actor, tenants: [] })
+    if (path === '/trade-admin/api/platform/ark-keys') return Response.json({ seedream: false, seedance: true })
+    if (path === '/trade-admin/api/companies/company/ark-keys/seedream') {
+      assert.equal(options.headers['x-trade-key-owner'], actor.id)
+      assert.equal(options.method, 'PUT')
+      assert.deepEqual(JSON.parse(options.body), { apiKey: 'ark-fixture' })
+      return Response.json({ ok: true })
+    }
     assert.equal(path, '/trade-admin/api/logout')
     return Response.json({ ok: true })
   })
@@ -73,15 +80,15 @@ test('platform sign-in uses the Web root and opens administration within the she
   const get = (path, headers = {}) => send(`http://127.0.0.1:${webServer.port}${path}`, {
     redirect: 'manual', headers: { cookie, ...headers },
   })
-  const post = (path, body) => send(`http://127.0.0.1:${webServer.port}${path}`, {
-    method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-trade-request': '1' },
+  const mutate = (path, body, method = 'POST', headers = {}) => send(`http://127.0.0.1:${webServer.port}${path}`, {
+    method, headers: { cookie, 'content-type': 'application/json', 'x-trade-request': '1', ...headers },
     body: JSON.stringify(body),
   })
   const panel = '/trade-admin/panel?section=management'
   assert.match(await (await get('/')).text(), /id="signin"/)
   assert.equal((await get(panel, { 'sec-fetch-dest': 'iframe' })).status, 401)
 
-  const signedIn = await post('/trade-admin/api/login', { email: 'admin', password: 'fixture-password' })
+  const signedIn = await mutate('/trade-admin/api/login', { email: 'admin', password: 'fixture-password' })
   assert.deepEqual(await signedIn.json(), { ok: true, redirectTo: '/' })
   cookie = signedIn.headers.get('set-cookie').split(';', 1)[0]
   assert.deepEqual(created, [{ principal: { kind: 'trade-platform' }, interactions: 'none' }])
@@ -96,6 +103,14 @@ test('platform sign-in uses the Web root and opens administration within the she
   assert.match(await (await get(panel, { 'sec-fetch-dest': 'iframe' })).text(), /id="areas"/)
   assert.deepEqual((await (await get('/trade-admin/api/overview')).json()).tenants, [])
   assert.equal((await get('/trade-admin/api/overview', { cookie: '' })).status, 401)
-  assert.equal((await post('/trade-admin/api/logout', {})).status, 200)
+  assert.deepEqual(await (await get('/trade-admin/api/platform/ark-keys')).json(), { seedream: false, seedance: true })
+  assert.equal((await get('/trade-admin/api/platform/ark-keys/seedance')).status, 404)
+  const skillPath = '/trade-admin/api/companies/company/ark-keys/'
+  const draft = { apiKey: 'ark-fixture' }
+  const keyOwner = { 'x-trade-key-owner': actor.id }
+  assert.equal((await mutate(skillPath + 'seedream', draft, 'PUT', keyOwner)).status, 200)
+  assert.equal((await mutate(skillPath + 'other', draft, 'PUT', keyOwner)).status, 404)
+  assert.equal((await mutate('/trade-admin/api/logout', {})).status, 200)
+  assert.equal((await get('/trade-admin/api/platform/ark-keys')).status, 401)
   assert.match(await (await get('/')).text(), /id="signin"/)
 })

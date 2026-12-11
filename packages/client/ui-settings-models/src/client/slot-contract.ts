@@ -1,7 +1,6 @@
 /**
- * Models-page extension slots — the two seats through which a plugin
- * distributed outside this repository adds UI to the Models settings section
- * without editing it.
+ * Models-page extension slots and the factory for rendering the managed editor
+ * from another surface.
  *
  * `settings.models.provider-card` is keyed by the namespace of the adapter
  * that serves the row (`ProviderRow.adapterNs`): an adapter family's
@@ -20,9 +19,19 @@
  */
 
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ManagedModelsSectionProps } from './ManagedModelsSection.tsx'
 import type { ProviderDirectoryEntry } from './store.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotFactoryMap {
+    /** Models editor backed by the deployment's account service, independent of Host preferences. */
+    'settings.models.managed': {
+      scope: 'root'
+      props: Pick<ManagedModelsSectionProps, 'initialAction' | 'presentation'>
+      inject: Pick<ManagedModelsSectionProps, 'source' | 't'>
+    }
+  }
+
   interface SlotMap {
     /**
      * One provider card's adapter extension area, dispatched with the serving
