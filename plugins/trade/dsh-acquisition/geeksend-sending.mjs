@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {formatMarketingEmail} from './marketing-email-format.mjs'
+import {desktopMailStops,ensureDesktopMailStops} from './desktop-settings.mjs'
 
 const problem=(status,message)=>Object.assign(new Error(message),{status})
 export const geeksendStopLabels={unsubscribed:'客户已退订，已停止发信',complained:'客户已投诉，已停止发信'}
@@ -63,7 +64,7 @@ export function preferredGeeksendAccount(accounts, preferredEmails=[]) {
 let sending
 export function geeksendSending(){return sending}
 
-export async function configureGeeksendSending(pool,client) {
+export async function configureGeeksendSending(pool,client,desktop) {
   await pool.query(`CREATE TABLE IF NOT EXISTS dsh_geeksend_accounts (
     id CHAR(36) NOT NULL PRIMARY KEY,
     team_id VARCHAR(64) NOT NULL, owner_id VARCHAR(64) NOT NULL, mailbox_id VARCHAR(64) NOT NULL,
@@ -91,11 +92,12 @@ export async function configureGeeksendSending(pool,client) {
     PRIMARY KEY (team_id,owner_id,event_key), KEY by_message (team_id,owner_id,message_id,occurred_at),
     KEY by_stop (team_id,event_type,recipient,entity_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`)
-  sending=createSendingRepository(pool,client)
+  if (desktop) await ensureDesktopMailStops(pool)
+  sending=createSendingRepository(pool,client,desktop)
   return sending
 }
 
-function createSendingRepository(pool,client) {
+function createSendingRepository(pool,client,desktop) {
   async function listAccounts(owner) {
     const [rows]=await pool.execute(
       'SELECT id,mailbox_id AS mailboxId,email,label,status FROM dsh_geeksend_accounts WHERE team_id=? AND owner_id=? ORDER BY email,id',
@@ -178,6 +180,10 @@ function createSendingRepository(pool,client) {
   async function marketingStops(teamId){
     const [rows]=await pool.execute(`SELECT DISTINCT recipient,entity_id,event_type FROM dsh_geeksend_events
       WHERE team_id=? AND event_type IN ('unsubscribed','complained')`,[teamId])
+    if (desktop) {
+      const [shared]=await pool.execute("SELECT recipient,'' AS entity_id,reason AS event_type FROM dsh_desktop_mail_stops WHERE team_id=?",[teamId])
+      rows.push(...shared)
+    }
     const addresses=new Map(),entities=new Map()
     for(const row of rows){
       if(row.event_type==='complained' || !addresses.has(row.recipient))addresses.set(row.recipient,row.event_type)
@@ -204,7 +210,13 @@ function createSendingRepository(pool,client) {
       return prior
     }
     let stopped
-    try {stopped=await stopReason(owner.teamId,recipients,context.entityId)}
+    try {
+      stopped=await stopReason(owner.teamId,recipients,context.entityId)
+      if (!stopped && desktop) {
+        const shared=await desktopMailStops(desktop,recipients)
+        stopped=shared.find(item=>item.reason==='complained')?.reason || shared[0]?.reason
+      }
+    }
     catch(error){
       await pool.execute("DELETE FROM dsh_geeksend_sends WHERE team_id=? AND owner_id=? AND request_id=? AND status='submitting'",key)
       throw error

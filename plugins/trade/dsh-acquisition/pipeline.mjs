@@ -1,5 +1,6 @@
 import { emailAddresses as emails, emailVerificationRecords } from './email-verification.mjs'
 import { mailDeliveryStatus } from './customer-status.mjs'
+import { readRemoteGeeksendOpens } from './geeksend-opens.mjs'
 function contacts(json) {
   return Array.isArray(json) ? json.flatMap(person => person.emails || []) : []
 }
@@ -111,7 +112,7 @@ export function project(candidates, tasks, deliveries, saved, flowDrafts = [], m
 // Direct reply headers identify a reply to this recipient even before tracking updates its log.
 function deliveriesSql(other,withTracking=true) {
   const db=other?'mail_center.':''
-  return `SELECT l.message_id,l.recipient,l.subject,l.entity_type,l.entity_id,l.source,l.dispatch_status,l.sent_at,l.request_id,
+  return `SELECT l.message_id,l.recipient,l.subject,l.entity_type,l.entity_id,l.source,l.dispatch_status,l.sent_at,l.request_id,l.owner_id,
     ${withTracking?'l.bounced_at,GREATEST(COALESCE(l.open_count,0),g.opened_at IS NOT NULL) AS open_count':'NULL AS bounced_at,g.opened_at IS NOT NULL AS open_count'},
     g.opened_at AS geeksend_opened_at,
     COALESCE(l.replied_at,(SELECT MAX(m.sent_at) FROM ${db}mail_center_messages m
@@ -140,7 +141,8 @@ async function mailActivity(query,owner,team) {
   return {tasks:[...batches,...plans],deliveries,entities}
 }
 
-export async function readPipeline(pool,owner,team) {
+/** Read customer follow-up and optionally include the public server's Geeksend opens. */
+export async function readPipeline(pool,owner,team,opensPool) {
   const query = async (sql,params=[owner,team]) => (await pool.execute(sql,params))[0]
   const [candidates,profiles,batches,plans,deliveries,saved,flowDrafts,mail,events,ownership,activities,verification] = await Promise.all([
     query(`SELECT c.id,c.owner_id,c.company,c.country,c.website,c.contact,c.business,c.contact_info,c.extracted_contacts_json,
@@ -177,7 +179,9 @@ export async function readPipeline(pool,owner,team) {
       customer_contacts:p.acquisition_contacts_json,assignee:p.owner_id,owner_name:p.owner_name,pool_status:p.pool_status || 'owned',
       ownership_version:p.ownership_version,next_reminder:p.next_reminder,customerStage:p.stage})
   }
-  const rows=project(candidates,[...batches,...plans,...mail.tasks],[...deliveries,...mail.deliveries],saved,flowDrafts,mail.entities)
+  const allDeliveries=[...deliveries,...mail.deliveries]
+  if (opensPool) await readRemoteGeeksendOpens(pool,opensPool,owner,team,allDeliveries)
+  const rows=project(candidates,[...batches,...plans,...mail.tasks],allDeliveries,saved,flowDrafts,mail.entities)
   const enrollItems=await query("SELECT e.id, e.config_id, e.entity_id, e.status, e.updated_at, e.last_error, e.failure_count, e.reply_classification FROM marketing_enrollments e JOIN marketing_config c ON c.id=e.config_id WHERE c.owner_id=? AND c.team_id=? ORDER BY e.updated_at DESC, e.id DESC",[owner,team])
   const latestEnrollment=new Map()
   for (const [order,item] of enrollItems.entries()) {

@@ -16,7 +16,9 @@ DeepSeek Harness 的侧边栏插件，包含搜客、自动流获客、客户管
 
 在跟进记录中点击发出的邮件可查看邮件动态和状态小标。状态为「已发送」「发送失败」「退信」或「已读」，其中「已读」来自打开追踪记录。关闭发信详情后回到当前客户的跟进详情。
 
-「跟进状态」列显示最近一封有结果的邮件状态，包括「已发信」「发送失败」和「已读」。退信详情保留在邮件动态里。Geeksend 发件启用打开追踪。要接收打开事件，在获客服务的 `env` 中设置至少 32 字符的随机 URL 安全值 `GEEKSEND_WEBHOOK_SECRET`，重启 Harness，并通过 HTTPS 开放回调路径。在 Geeksend 订阅 `campaign_email` 的 `opened` 事件，回调路径为 `/local-acquisition/webhooks/geeksend/opened/<secret>`。系统按任务或发件编号与实际收件人匹配，只记录首次打开。发送结果和退信分别继续由结果查询和收件同步获取。
+「跟进状态」列显示最近一封有结果的邮件状态，包括「已发信」「发送失败」和「已读」。退信详情保留在邮件动态里。Geeksend 发件启用打开追踪。要接收打开事件，在获客服务的 `env` 中设置至少 32 字符的随机 URL 安全值 `GEEKSEND_WEBHOOK_SECRET`，重启 Harness，并通过 HTTPS 开放回调路径。在 Geeksend 订阅 `campaign_email` 的 `opened` 事件，回调路径为 `/local-acquisition/webhooks/geeksend/opened/<secret>`。系统按任务或发件编号与实际收件人匹配，只记录首次打开。同一回调端点也可以订阅 `replied`，按发件编号和原收件人唯一匹配并记录首次回复时间。正文和自动回复判断由收件同步处理。发送结果和退信分别继续由结果查询和收件同步获取。
+
+另一套 Harness 使用同一 Geeksend 集成发信时，在公网接收端获客服务的 `env` 中设置 `GEEKSEND_ACCEPT_REMOTE_OPENS=true`。在发信实例中设置 `GEEKSEND_OPENS_DATABASE_URL`，使用受 CA 校验的 TLS 连接公网接收端的获客库，账号只需对 `dsh_geeksend_opens` 的 `team_id`、`owner_id`、`message_id` 和 `opened_at` 列有查询权限。两个实例使用同一业务账号和团队配置。公网接收端按 Geeksend 任务或发件编号及原收件人保存首次打开时间，发信实例将打开时间与本机发件匹配。Geeksend 邮件标为「未读」表示尚无打开信号。
 
 公海池使用同一套规则判断手动发信和自动化发信的回信。收件同步把回信关联到系统 SMTP 或 Geeksend 的发信记录后，确认是客户本人回复就将客户移入发件人的「我的客户」，销售阶段设为「沟通中」。自动回复留在公海池，无法判断的显示「回复待确认」，可在跟进详情中确认。
 

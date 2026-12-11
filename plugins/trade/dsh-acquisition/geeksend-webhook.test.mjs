@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {geeksendWebhook} from './geeksend-webhook.mjs'
+import {geeksendWebhook,recordGeeksendEvent} from './geeksend-webhook.mjs'
 import {geeksendMessageId} from './geeksend-sending.mjs'
+import {geeksendTaskOpenId} from './geeksend-opens.mjs'
 
 test('Geeksend 打开回调验证密钥、按发件任务与收件人关联，重复事件复用同一记录',async()=>{
   const owner={teamId:'team',id:'owner'}
@@ -73,4 +74,49 @@ test('Geeksend 打开回调验证密钥、按发件任务与收件人关联，�
   assert.equal(await deliver({type:'complained',to_email:'unknown@example.test'}),422)
   assert.equal(await deliver({type:'unsubscribed',to_email:email}),204)
   assert.deepEqual([...events.values()],[['click',click.url,true],['click','https://example.test/second',true],['unsubscribed','',true],['complained','',true],['unsubscribed','',false]])
+})
+
+test('公网回调只为远程发件的打开事件保留关联编号',async()=>{
+  const owner={teamId:'team',id:'owner'}
+  const email='contact@example.test'
+  const calls=[]
+  const pool={async execute(sql,args){
+    if (sql.startsWith('SELECT')) return [[]]
+    assert.match(sql,/INSERT INTO dsh_geeksend_opens/)
+    calls.push(args)
+    return [{}]
+  }}
+  const options={acceptRemoteOpens:true}
+  const event={event_object:'campaign_email',event_action:'opened',data:{email,task_id:'42'}}
+  await assert.rejects(recordGeeksendEvent(pool,owner,event),{status:422})
+  await assert.rejects(recordGeeksendEvent(pool,owner,{...event,event_action:'clicked'},options),{status:422})
+  await assert.rejects(recordGeeksendEvent(pool,owner,{...event,data:{email}},options),{status:422})
+  await recordGeeksendEvent(pool,owner,event,options)
+  await recordGeeksendEvent(pool,owner,{...event,data:{email,flag:'an-external-request'}},options)
+  assert.deepEqual(calls,[
+    ['team','owner',geeksendTaskOpenId('42',email)],
+    ['team','owner',geeksendMessageId('an-external-request',email)],
+  ])
+})
+
+test('回复回调只给匹配的原发件写入首次回复时间',async()=>{
+  const recipient='contact@example.test'
+  const sender='sender@example.test'
+  const owner={teamId:'team',id:'owner'}
+  const calls=[]
+  let recipients=[recipient]
+  const pool={async execute(sql,args){
+    calls.push([sql,args])
+    if(sql.startsWith('SELECT'))return [[{request_id:'request',source:'mail-center',recipients}]]
+    return [{affectedRows:1}]
+  }}
+  const event={event_action:'replied',data:{task_id:'42',from_email:recipient,to_email:sender}}
+  await recordGeeksendEvent(pool,owner,event)
+  assert.deepEqual(calls[0][1],['team','owner','42',JSON.stringify([sender,recipient])])
+  assert.match(calls[1][0],/UPDATE mail_center\.outbound_email_logs SET replied_at=COALESCE/)
+  assert.deepEqual(calls[1][1],['team','owner',geeksendMessageId('request',recipient),recipient])
+  recipients=[recipient,sender]
+  await assert.rejects(recordGeeksendEvent(pool,owner,event),{status:422})
+  await assert.rejects(recordGeeksendEvent(pool,owner,{...event,data:{from_email:recipient}}),{status:422})
+  assert.equal(calls.length,3)
 })

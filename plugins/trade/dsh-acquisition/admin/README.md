@@ -49,3 +49,7 @@ For a server deployment, expose only the `/trade-admin/` path through an HTTPS r
 For the MySQL admission regression, set `TRADE_ADMIN_TEST_URL` to a running disposable administration endpoint and `TRADE_ADMIN_TEST_LOGIN_FILE` to its platform login file. Run `node --test plugins/trade/dsh-acquisition/admin/management.test.mjs`. Each run provisions two test companies.
 
 Set `TRADE_ADMIN_TEST_ACQUISITION_SITE` to a public HTTPS website to test independent acquisition, deduplication within a company and cross-company write rejection.
+
+## Company desktop API
+
+Set `desktopSync` to `true` in the server’s private `trade-admin/database.json`. Through HTTPS expose the existing `/trade-admin/api/login`, `/trade-admin/api/account`, and `/trade-admin/api/logout` routes, plus `/trade-admin/api/desktop-sync/` and `/trade-admin/desktop-hooks/geeksend/`. The client uses the existing company session. Sync scopes metadata to the signed-in company and employee. The company administrator obtains the tenant-specific webhook URL at `/trade-admin/sync` and subscribes the company’s Geeksend integration to opens, unsubscribes and complaints. Treat the callback URL as a credential. Keep SMTP, IMAP and the company’s Geeksend sending setup on the desktop. If the company API cannot check stop signals, Geeksend submission waits; retrying metadata synchronization does not resend an email.

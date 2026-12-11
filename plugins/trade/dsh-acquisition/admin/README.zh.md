@@ -49,3 +49,7 @@ pnpm dsh web --host 127.0.0.1 --port 3080 --no-open
 执行 MySQL 名额回归时，将 `TRADE_ADMIN_TEST_URL` 指向一次性测试后台，将 `TRADE_ADMIN_TEST_LOGIN_FILE` 指向该后台的平台登录文件，运行 `node --test plugins/trade/dsh-acquisition/admin/management.test.mjs`。每次运行会在测试库开通两家测试公司。
 
 设置 `TRADE_ADMIN_TEST_ACQUISITION_SITE` 后，回归还会让两家公司的员工分别采集这个公开 HTTPS 官网，检查记录归属、同公司去重和跨公司写入拒绝。
+
+## 企业客户端接口
+
+在服务器私有的 `trade-admin/database.json` 中设置 `desktopSync` 为 `true`。通过 HTTPS 开放已有的 `/trade-admin/api/login`、`/trade-admin/api/account`、`/trade-admin/api/logout`，以及 `/trade-admin/api/desktop-sync/` 和 `/trade-admin/desktop-hooks/geeksend/`。客户端复用企业会话，同步数据按登录公司和员工隔离。公司管理员在 `/trade-admin/sync` 获取专属回调地址，并配置本公司 Geeksend 的打开、退订和投诉订阅。请把回调地址当作凭据保管。SMTP、IMAP 和 Geeksend 发件配置留在电脑。企业接口无法核对退订时，Geeksend 发信会等待。重试同步记录不会重发邮件。

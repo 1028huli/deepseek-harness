@@ -10,6 +10,7 @@ import { readMailCenterReplies } from './public-replies.mjs'
 import { readPipeline } from './pipeline.mjs'
 import { buildWorkbenchSummary } from './workbench-summary.mjs'
 import { installAssistantRunnerChannel } from './assistant-runner-channel.mjs'
+import { desktopSettings } from './desktop-settings.mjs'
 
 const runtime = fileURLToPath(new URL('./runtime/', import.meta.url))
 const require = createRequire(new URL('./runtime/backend/package.json', import.meta.url))
@@ -43,7 +44,7 @@ surface.use(app)
 app.listen = surface.listen.bind(surface)
 const verificationPool = mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:4})
 const geeksend=verificationCredentials ? geeksendClient(verificationCredentials) : null
-await configureGeeksendSending(verificationPool,geeksend).catch(error=>{
+await configureGeeksendSending(verificationPool,geeksend,desktopSettings(join(home,'../..'))).catch(error=>{
   console.warn('[acquisition] Geeksend sending storage unavailable:',error.code || error.name)
 })
 for (const [file, register] of Object.entries({

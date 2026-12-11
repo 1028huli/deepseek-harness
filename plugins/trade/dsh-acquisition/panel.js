@@ -334,21 +334,22 @@ function renderHistory(row){
 }
 const emailEventLabels = {reply:'收到回复',open:'检测到打开',click:'链接点击',bounce:'邮件退信'}
 
-function sentEmailBadge(status,log,touchpoints){
+function sentEmailBadge(status,log,touchpoints,geeksend){
   const delivery=mailDeliveryStatus(status,{
     bounced:log.bouncedAt || touchpoints.some(item=>item.eventType==='bounce'),
     opened:log.openCount>0 || log.firstOpenedAt || log.lastOpenedAt || touchpoints.some(item=>item.eventType==='open')
   })
   if(!delivery)return null
-  const badge=otStatusBadge(delivery==='failed'||delivery==='bounced'?'failed':'sent',delivery==='sent'?'已发送':deliveryLabels[delivery])
+  const badge=otStatusBadge(delivery==='failed'||delivery==='bounced'?'failed':'sent',delivery==='sent'?(geeksend?'未读':'已发送'):deliveryLabels[delivery])
+  if(delivery==='sent' && geeksend)badge.title='尚未检测到邮件打开信号'
   if(delivery==='read')badge.title='已检测到邮件打开信号'
   return badge
 }
 
-function renderSentEmail(body,log,touchpoints){
+function renderSentEmail(body,log,touchpoints,geeksend){
   const status=log.dispatchStatus || (log.sentAt?'sent':'unknown')
   body.replaceChildren(node('h4',log.subject||'无主题','email-detail-subject'))
-  const badge=sentEmailBadge(status,log,touchpoints)
+  const badge=sentEmailBadge(status,log,touchpoints,geeksend)
   if(badge){
     const badges=node('div',null,'email-detail-badges')
     badges.append(badge)
@@ -413,7 +414,8 @@ async function openSentEmail(messageId,openedAt){
     const options={cache:'no-store',signal:request.signal}
     const geeksend=/^[a-f0-9]{64}@geeksend\.local\.invalid$/.test(messageId)
     const [response,tracking]=await Promise.all([
-      fetch('/local-acquisition/api/outbound-emails/'+path,options),
+      fetch('/local-acquisition/api/outbound-emails/'+path,options).then(reply=>
+        geeksend && reply.status===404 ? fetch('/local-mail-center/api/outbound-emails/'+path,options) : reply),
       geeksend ? fetch('/local-acquisition/message-events/'+path,options) : null
     ])
     const data=await response.json()
@@ -425,7 +427,7 @@ async function openSentEmail(messageId,openedAt){
     }
     events.sort((left,right)=>(right.occurredAt||'').localeCompare(left.occurredAt||''))
     if(modal.open && !request.signal.aborted){
-      renderSentEmail(body,data.log||{},events)
+      renderSentEmail(body,data.log||{},events,geeksend)
       if(tracking && !tracking.ok)body.append(node('p','暂时无法读取 Geeksend 点击记录','email-detail-note'))
     }
   }catch(error){

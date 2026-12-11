@@ -10,6 +10,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+from urllib.parse import urlsplit
 
 from prepare import prepare, ROOT, PLUGINS
 
@@ -19,6 +20,7 @@ MAIL = HOME / 'mail-center' / 'service'
 STATE = HOME / 'trade-install'
 ADMIN = HOME / 'trade-admin'
 ADMIN_PLUGIN = ROOT / 'dsh-acquisition' / 'admin'
+DESKTOP_PLUGIN = ROOT / 'dsh-acquisition' / 'desktop'
 KEYS = """JWT_SECRET PLATFORM_MFA_ENCRYPTION_KEY PROVIDER_CREDENTIAL_KEY GOODJOB_WEBSITE_LEADS_SECRET
 AGENT_JOB_ENCRYPTION_KEY TRADE_OBSERVATION_CURSOR_SECRET MARKET_OPPORTUNITY_CURSOR_SECRET
 PROSPECT_RUN_IDEMPOTENCY_SECRET PROSPECT_RUN_CURSOR_SECRET PROSPECT_EXECUTION_CLAIM_SECRET
@@ -140,7 +142,7 @@ def configure_company_admin(state, state_path):
                    env={**os.environ, 'DSH_HOME': str(HOME), 'TRADE_ADMIN_DATABASE_URL': local_uri})
 
 
-def install(ports, skip_build, company_admin):
+def install(ports, skip_build, company_admin, server):
     path = STATE / 'instance.json'
     if path.exists():
         state = json.loads(path.read_text())
@@ -172,6 +174,12 @@ def install(ports, skip_build, company_admin):
     if company_admin:
         configure_company_admin(state, path)
         plugins.append(ADMIN_PLUGIN)
+    if server:
+        if (ADMIN / 'database.json').exists():
+            raise RuntimeError('Use a separate DSH_HOME for the company desktop profile.')
+        ADMIN.mkdir(mode=0o700, parents=True, exist_ok=True)
+        private_file(ADMIN / 'desktop.json', json.dumps({'server': server}) + '\n')
+        plugins.append(DESKTOP_PLUGIN)
     for plugin in plugins:
         subprocess.run(['pnpm', 'dsh', 'plugin', '--profile', 'web', 'add', str(plugin)],
                        cwd=ROOT.parents[1], check=True)
@@ -182,12 +190,19 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ports', type=int, nargs=5, metavar=('MYSQL', 'ACQ', 'MAIL', 'BROWSER', 'CDP'))
     parser.add_argument('--skip-build', action='store_true', help='use plugin artifacts already built by prepare.py')
-    parser.add_argument('--company-admin', action='store_true', help='also install company accounts and the trade sign-in page')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--company-admin', action='store_true', help='also install the company administration host')
+    mode.add_argument('--server', help='install the company desktop client with this HTTPS server origin')
     args = parser.parse_args()
+    if args.server:
+        address = urlsplit(args.server)
+        if (address.scheme != 'https' or not address.hostname or address.username or address.password
+                or address.path not in ('', '/') or address.query or address.fragment):
+            parser.error('--server must be an HTTPS origin')
     for command in ('node', 'npm', 'pnpm', 'mysql', 'mysqld'):
         if not shutil.which(command):
             parser.error('Missing executable: ' + command)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STATE / 'install.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        install(args.ports, args.skip_build, args.company_admin)
+        install(args.ports, args.skip_build, args.company_admin, args.server)

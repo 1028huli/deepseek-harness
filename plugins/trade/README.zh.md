@@ -19,6 +19,22 @@ pnpm dsh web
 
 打开启动时给出的本机登录链接。第一次打开会看到预览版说明。点击「继续」后，如果只想先看插件，可以点「添加 API Key」再选「稍后配置」。安装器会编译插件、初始化本机 MySQL、创建数据库账号、配对获客执行器，并把插件注册到 Web 配置。需要企业和员工账号登录、使用共享知识库时，在安装命令后加上 `--company-admin`。日常启动只需在同一仓库目录执行 `pnpm dsh web`。插件按目录注册，安装后请保留这个目录。
 
+## 企业客户端安装
+
+在 macOS 上准备好上面列出的工具后，安装企业客户端。
+
+```sh
+git clone --branch feature/customer-management-geeksend --single-branch https://github.com/1028huli/deepseek-harness.git
+cd deepseek-harness
+export DSH_HOME="$HOME/.dsh-trade-client"
+pnpm install --frozen-lockfile
+pnpm run build:artifacts
+python3 plugins/trade/setup/install.py --server https://47.112.218.113
+pnpm dsh web
+```
+
+打开终端输出的本机启动链接，使用管理员开通的公司账号登录。安装器会创建本机 MySQL 账号，线上登录和同步只需要公司账号。首次登录会将本机数据目录绑定到该账号，另一个账号使用独立数据目录。打开 `/trade-admin/sync` 查看同步状态。发信、正文、附件和看板汇总留在本机，发信记录、营销进度、打开和退订等事件通过公司接口同步。
+
 ## 第一次打开侧边栏
 
 | 入口 | 可以做什么 |

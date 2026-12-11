@@ -11,6 +11,7 @@ import { dashboardQuestion } from './dashboard-assistant.mjs'
 import { respondTradeAssistant } from './assistant-chat.mjs'
 import { matchWritingCustomer, withWritingReply } from './assistant-customer.mjs'
 import { marketingDrafts } from './marketing-drafts.mjs'
+import { desktopSession, desktopSettings } from './desktop-settings.mjs'
 
 export const inject = ['webServer']
 const prefix = '/local-acquisition'
@@ -21,16 +22,31 @@ const error = (status,message) => Object.assign(new Error(message),{status})
 
 export function apply(ctx, options={}) {
   const home=options.dataDirectory || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'acquisition/service')
+  const desktop=desktopSettings(join(home,'../..'))
   const config=JSON.parse(readFileSync(join(home,'config.json'),'utf8'))
   const {owner,team}=config
   const verificationConfigured=Boolean(geeksendCredentials(config.env,process.env))
+  const opensUrl=desktop ? undefined : config.env.GEEKSEND_OPENS_DATABASE_URL
+  const acceptRemoteOpens=config.env.GEEKSEND_ACCEPT_REMOTE_OPENS==='true'
+  const webhookSecret=(config.env.GEEKSEND_WEBHOOK_SECRET || process.env.GEEKSEND_WEBHOOK_SECRET || '').trim()
+  if (acceptRemoteOpens && !/^[A-Za-z0-9_-]{32,128}$/.test(webhookSecret)) {
+    throw Error('GEEKSEND_ACCEPT_REMOTE_OPENS requires a valid GEEKSEND_WEBHOOK_SECRET')
+  }
+  if (opensUrl) {
+    const ssl=JSON.parse(new URL(opensUrl).searchParams.get('ssl') || 'null')
+    if (!ssl?.ca || ssl.rejectUnauthorized===false) {
+      throw Error('GEEKSEND_OPENS_DATABASE_URL requires a trusted TLS CA')
+    }
+  }
   const pool=mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:5})
+  const opensPool=opensUrl && mysql.createPool({uri:opensUrl,timezone:'Z',connectionLimit:2})
   const service=localService(home,config,pool)
+  const readCustomers=()=>readPipeline(pool,owner,team,opensPool)
   if (config.assistantRunnerId) service.ready().catch(e=>ctx.logger.warn('Acquisition worker failed: '+(e.code || e.name)))
   async function readDailyDashboard({window=dashboardWindow(),enterprise=[],mailboxId,recordedReplies,customerOnly=false}={}) {
     const optional = value=>Promise.resolve(value).catch(()=>null)
     const [profiles,sends,mailbox,humanReplies]=await Promise.all([
-      readPipeline(pool,owner,team),
+      readCustomers(),
       customerOnly ? null : optional(readDashboardSends(pool,owner,team,window)),
       customerOnly ? null : optional(ctx.get('tradeDashboardMail')?.read(owner,team,window,mailboxId)),
       customerOnly ? null : optional(service.dashboardReplies()),
@@ -44,7 +60,7 @@ export function apply(ctx, options={}) {
   }
   function readSkill(kind) { return marketingDrafts(home).getSkill(team,kind) }
   async function findCustomer(query,mailboxId) {
-    const customer = matchWritingCustomer(await readPipeline(pool,owner,team),query)
+    const customer = matchWritingCustomer(await readCustomers(),query)
     const mail = ctx.get('tradeDashboardMail')
     return withWritingReply(customer,mail?.readWritingReplies && ((addresses,at)=>mail.readWritingReplies(owner,team,mailboxId,addresses,at)))
   }
@@ -63,11 +79,13 @@ export function apply(ctx, options={}) {
       if (sourceOwner===owner && sourceTeam===team && config.assistantRunnerId) return service.assistantChat(messages,signal)
     },
   }))
-  ctx.effect(() => () => {service.stop();return pool.end()})
-  const webhookSecret=(config.env.GEEKSEND_WEBHOOK_SECRET || process.env.GEEKSEND_WEBHOOK_SECRET || '').trim()
+  ctx.effect(() => async () => {
+    service.stop()
+    await Promise.all([pool.end(), opensPool?.end()])
+  })
   if(/^[A-Za-z0-9_-]{32,128}$/.test(webhookSecret)){
     const path=prefix+'/webhooks/geeksend/opened'
-    const handler=geeksendWebhook({pool,owner:{id:owner,teamId:team},path,secret:webhookSecret,
+    const handler=geeksendWebhook({pool,owner:{id:owner,teamId:team},path,secret:webhookSecret,acceptRemoteOpens,
       ready:service.ready,logError:code=>ctx.logger.warn('Geeksend webhook storage failed: '+code)})
     ctx.effect(()=>ctx.webServer.register({path,kind:'prefix',auth:'anonymous',handler}))
   }
@@ -78,6 +96,7 @@ export function apply(ctx, options={}) {
       res.setHeader('X-Content-Type-Options','nosniff')
       if (peer?.principal.kind !== 'owner') return res.writeHead(403).end()
       try {
+        if (desktop && !desktopSession(desktop.home)) throw error(401,'请先登录公司账号')
         const url=new URL(req.url,'http://local.invalid')
         const path=url.pathname
         const target=path.slice(prefix.length)
@@ -149,11 +168,11 @@ export function apply(ctx, options={}) {
           try { input=JSON.parse(Buffer.concat(parts).toString()) } catch { throw error(400,'请求格式无效') }
           await updateFollowup(pool,owner,team,input)
         } else if (req.method!=='GET') throw error(405,'请求方法无效')
-        res.end(JSON.stringify({owner,team,verificationConfigured,rows:await readPipeline(pool,owner,team)}))
+        res.end(JSON.stringify({owner,team,verificationConfigured,rows:await readCustomers()}))
       } catch (e) {
         if (res.headersSent) return res.destroy()
         if (!e.status) ctx.logger.warn('Acquisition database request failed: '+(e.code || e.name))
-        res.writeHead(e.status || 503,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify({message:e.status?e.message:'无法读取获客数据库，请检查本机 MySQL 后重试'}))
+        res.writeHead(e.status || 503,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify({message:e.status?e.message:'无法读取客户跟进数据，请检查数据库连接后重试'}))
       }
     }
   }))

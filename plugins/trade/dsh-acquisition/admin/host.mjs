@@ -6,7 +6,9 @@ import { completeAssistantChat, modelRoutes } from './models.mjs'
 import { businessRoutes } from './business.mjs'
 import { loadDashboardBinding } from './dashboard-source.mjs'
 import { ensureKnowledgeSchema, workspaceKnowledge } from './knowledge.mjs'
-import { readFileSync } from 'node:fs'
+import { desktopHookRoutes, desktopSyncRoutes, ensureDesktopSyncSchema } from './desktop-sync.mjs'
+import { applyDesktopClient } from './desktop-client.mjs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -62,6 +64,9 @@ const publicDir = fileURLToPath(new URL('./web/', import.meta.url))
 /** Serves company administration under a separate login from the local DSH owner. */
 export async function apply(ctx) {
   const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
+  if (existsSync(join(dshHome, 'trade-admin', 'desktop.json'))) {
+    return applyDesktopClient(ctx, dshHome, publicDir)
+  }
   const refreshArkSkills = () => connectArkSkills(dshHome).catch(error => {
     ctx.logger.warn('火山技能接入失败：' + error.message)
   })
@@ -72,16 +77,18 @@ export async function apply(ctx) {
       void refreshArkSkills()
   })
   const home = join(dshHome, 'trade-admin')
-  const { uri, platformLogin } = z
+  const { uri, platformLogin, desktopSync } = z
     .object({
       uri: z.string().min(1),
       platformLogin: platformLoginConfig.optional(),
+      desktopSync: z.boolean().optional(),
     })
     .parse(JSON.parse(readFileSync(join(home, 'database.json'), 'utf8')))
   const modelKey = readFileSync(join(home, 'model-key'), 'utf8').trim()
   if (!/^[a-f0-9]{64}$/.test(modelKey)) throw Error('Invalid trade model encryption key')
   const pool = createPool({ uri, timezone: 'Z' })
   await ensureKnowledgeSchema(pool)
+  if (desktopSync) await ensureDesktopSyncSchema(pool)
   const knowledge = workspaceKnowledge(pool)
   const dashboardBinding = await loadDashboardBinding(home,pool).catch(error=>{
     ctx.logger.warn('Dashboard source configuration failed: '+(error.code || error.name))
@@ -110,6 +117,7 @@ export async function apply(ctx) {
     res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
     next()
   }, arkRelay(pool, encryptionKey, nativeModels))
+  if (desktopSync) app.use(base + '/desktop-hooks', desktopHookRoutes(pool, encryptionKey))
   ctx.effect(() => ctx.shellEnv.register({
     name: 'trade-ark-skills',
     variables: {
@@ -150,6 +158,7 @@ export async function apply(ctx) {
   app.post(api + '/knowledge', express.json({ limit: '7mb' }))
   app.post(api + '/knowledge/draft', express.json({ limit: '64kb' }))
   app.post(api + '/business/dashboard/mails/:id/reply', express.json({ limit: '384kb' }))
+  if (desktopSync) app.post(api + '/desktop-sync/records', express.json({ limit: '96kb' }))
   app.use(express.json({ limit: '8kb' }))
   const cookieOptions = {
     httpOnly: true,
@@ -513,6 +522,7 @@ export async function apply(ctx) {
   app.use(api + '/companies/:company/ark-keys', arkKeys)
   app.use(api, modelRoutes(pool, encryptionKey))
   app.use(api + '/knowledge', knowledge.router)
+  if (desktopSync) app.use(api + '/desktop-sync', desktopSyncRoutes(pool, encryptionKey))
   app.use(api + '/business', businessRoutes(pool, dashboard, {
     binding:dashboardBinding, acquisition:()=>ctx.get('tradeDashboardSource'), mail:()=>ctx.get('tradeDashboardMail'),
     complete:(actor,messages,signal)=>completeAssistantChat(pool,encryptionKey,actor,messages,signal),

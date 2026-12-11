@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { geeksendCredentials, geeksendClient } from '../dsh-acquisition/email-verification.mjs'
 import { configureGeeksendSending } from '../dsh-acquisition/geeksend-sending.mjs'
+import { desktopSettings } from '../dsh-acquisition/desktop-settings.mjs'
 import { registerGeeksendMailRoutes } from './geeksend-routes.mjs'
 
 const runtime = fileURLToPath(new URL('./runtime/', import.meta.url))
@@ -42,7 +43,8 @@ let startGeeksend
 if(acquisition?.env?.DATABASE_URL){
   const geeksendPool=require('mysql2/promise').createPool({uri:acquisition.env.DATABASE_URL,timezone:'Z',connectionLimit:2})
   try{
-    const geeksend=await configureGeeksendSending(geeksendPool,geeksendConfig?geeksendClient(geeksendConfig):null)
+    const geeksend=await configureGeeksendSending(geeksendPool,geeksendConfig?geeksendClient(geeksendConfig):null,
+      desktopSettings(join(home,'../..')))
     startGeeksend=registerGeeksendMailRoutes(app,{
       requireAuth,asyncRoute,store:getStore,mailboxes:getSenderMailboxRepository,gateway:geeksend,recordOutboundEmailLog
     })

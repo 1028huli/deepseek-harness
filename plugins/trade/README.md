@@ -19,6 +19,22 @@ pnpm dsh web
 
 Open the local sign-in link issued at launch. At the first-run preview notice, click Continue. To explore the plugins before configuring a model, choose Add API key and then Configure later. The installer builds the plugins, starts a dedicated local MySQL instance, provisions the database accounts, pairs the acquisition runner, and registers the plugins in the Web profile. To enable company and employee sign-in and the shared Knowledge base, run the installer with `--company-admin`. For subsequent launches, run `pnpm dsh web` from the same checkout. Keep the checkout in place because the profile links to its plugin directories.
 
+## Company desktop installation
+
+Use the prerequisites above on a Mac, then install the company client.
+
+```sh
+git clone --branch feature/customer-management-geeksend --single-branch https://github.com/1028huli/deepseek-harness.git
+cd deepseek-harness
+export DSH_HOME="$HOME/.dsh-trade-client"
+pnpm install --frozen-lockfile
+pnpm run build:artifacts
+python3 plugins/trade/setup/install.py --server https://47.112.218.113
+pnpm dsh web
+```
+
+Open the local sign-in link printed at launch and sign in with the company account issued by your administrator. The installer creates the local MySQL accounts. The hosted login and synchronization APIs only require the company account. The first login binds this data directory to that account. Use a separate directory for another account. Open `/trade-admin/sync` to view synchronization status. Sending, message bodies, attachments, and dashboard aggregation run locally. Send records, marketing progress, and provider open and stop signals synchronize through the company API.
+
 ## First use
 
 | Sidebar entry | What you can do |

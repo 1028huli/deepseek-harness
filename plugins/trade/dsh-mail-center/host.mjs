@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join, extname } from 'node:path'
 import {createRequire} from 'node:module'
 import { readDashboardMailbox, readDashboardMessage, readWritingReplies } from './dashboard-mail.mjs'
+import { desktopSession, desktopSettings } from '../dsh-acquisition/desktop-settings.mjs'
 const mysql=createRequire(new URL('./runtime/package.json',import.meta.url))('mysql2/promise')
 
 
@@ -16,6 +17,7 @@ const error = (status,message) => Object.assign(new Error(message),{status})
 
 export function apply(ctx) {
   const home=join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'mail-center/service')
+  const desktop=desktopSettings(join(home,'../..'))
   const config=JSON.parse(readFileSync(join(home,'config.json'),'utf8'))
   const {owner,team}=config
   const pool=mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:5})
@@ -47,6 +49,7 @@ export function apply(ctx) {
       res.setHeader('X-Content-Type-Options','nosniff')
       if (peer?.principal.kind !== 'owner') return res.writeHead(403).end()
       try {
+        if (desktop && !desktopSession(desktop.home)) throw error(401,'请先登录公司账号')
         const url=new URL(req.url,'http://local.invalid')
         const path=url.pathname
         const target=path.slice(prefix.length)

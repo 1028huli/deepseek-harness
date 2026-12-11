@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>公司同步</title>
+  <link rel="stylesheet" href="/trade-admin/style.css">
+  <script type="module" src="/trade-admin/desktop-sync-page.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>公司同步</h1>
+    <a href="/">打开本机工作台</a>
+    <button id="logout" type="button">退出公司账号</button>
+  </header>
+  <p id="status" role="status">正在读取同步状态…</p>
+  <section id="callback" hidden>
+    <h2>Geeksend 公网回调</h2>
+    <label for="callback-url">在当前公司的 Geeksend 订阅中填写回调地址</label>
+    <input id="callback-url" readonly>
+  </section>
+  <section>
+    <h2>最近发信记录</h2>
+    <ul id="sends"></ul>
+  </section>
+  <section>
+    <h2>最近营销跟进</h2>
+    <ul id="progress"></ul>
+  </section>
+</main>
+</body>
+</html>

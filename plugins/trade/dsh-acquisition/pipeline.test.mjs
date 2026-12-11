@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {project,readPipeline} from './pipeline.mjs'
+import {geeksendMessageId} from './geeksend-sending.mjs'
+import {geeksendTaskOpenId} from './geeksend-opens.mjs'
 
 const candidate={id:'one',company:'Test',contact_info:'one@example.test'}
 const at='2026-11-25T09:00:00.000Z'
@@ -77,6 +79,34 @@ test('人工销售阶段、实际发送及最新营销结果独立显示',async(
  assert.equal(row.marketingStatus,'send_failed')
  assert.equal(row.salesStage,'negotiating')
  assert.equal(row.marketingError,'后续发送失败')
+})
+
+test('只读取当前账号本机 Geeksend 发件的公网打开事件',async()=>{
+ const recipient='one@example.test'
+ const log={sameSource:1,entity_type:'candidate',entity_id:'one',sent_at:at,
+   owner_id:'owner',request_id:'request',recipient,dispatch_status:'sent',open_count:0,
+   message_id:geeksendMessageId('request',recipient)}
+ const pool={async execute(sql,params) {
+   if(sql.includes('FROM website_opportunities c')) return [[candidate]]
+   if(sql.includes('FROM outbound_email_logs l')) return [[{...log}]]
+   if(sql.includes('FROM information_schema.tables')) return [[{available:0}]]
+   if(sql.includes('FROM dsh_geeksend_sends')) {
+     assert.deepEqual(params,['team','owner','request'])
+     return [[{request_id:'request',task_id:'42'}]]
+   }
+   return [[]]
+ }}
+ const [unopened]=await readPipeline(pool,'owner','team',{async execute(){return [[]]}})
+ assert.equal(unopened.mailDelivery.status,'sent')
+ const openedAt='2026-11-25T10:00:00.000Z'
+ const taskKey=geeksendTaskOpenId('42',recipient)
+ const [read]=await readPipeline(pool,'owner','team',{async execute(sql,params){
+   assert.match(sql,/^SELECT message_id,opened_at FROM dsh_geeksend_opens/)
+   assert.deepEqual(params,['team','owner',log.message_id,taskKey])
+   return [[{message_id:taskKey,opened_at:openedAt}]]
+ }})
+ assert.equal(read.mailDelivery.status,'read')
+ assert.equal(read.mailHistory[0].openedAt,openedAt)
 })
 
 test('公海池待确认入口指向该客户的具体回信记录', async () => {
