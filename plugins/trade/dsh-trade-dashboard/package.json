@@ -1,0 +1,21 @@
+{
+  "name": "dsh-trade-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "外贸工作台的客户、邮件与营销待办",
+  "exports": {
+    ".": "./host.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["host.mjs", "client.js", "locales.js", "assistant.js", "panel.js", "panel.css", "world-map.js", "cordis.patch.yml"],
+  "dsh": {
+    "bundle": {"patch":"./cordis.patch.yml"},
+    "client": {
+      "platform":"web",
+      "immediately":true,
+      "inject":["@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-sidebar"]
+    }
+  }
+}

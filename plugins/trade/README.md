@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-This fork includes two independent Web plugins. Installation adds Mail center, Customer acquisition, and Customers to the Harness sidebar. Each installation starts with its own empty databases.
+Installation adds Business dashboard, Mail center, Customer acquisition, and Customers to the Harness sidebar. Each installation starts with its own empty databases.
 
 ## First installation
 
@@ -17,15 +17,17 @@ python3 plugins/trade/setup/install.py
 pnpm dsh web
 ```
 
-Open the local sign-in link issued at launch. At the first-run preview notice, click Continue. To explore the plugins before configuring a model, choose Add API key and then Configure later. The installer builds the plugins, starts a dedicated local MySQL instance, provisions two database accounts, pairs the acquisition runner, and registers both plugins in the Web profile. For subsequent launches, run `pnpm dsh web` from the same checkout. Keep the checkout in place because the profile links to its plugin directories.
+Open the local sign-in link issued at launch. At the first-run preview notice, click Continue. To explore the plugins before configuring a model, choose Add API key and then Configure later. The installer builds the plugins, starts a dedicated local MySQL instance, provisions the database accounts, pairs the acquisition runner, and registers the plugins in the Web profile. To enable company and employee sign-in and the shared Knowledge base, run the installer with `--company-admin`. For subsequent launches, run `pnpm dsh web` from the same checkout. Keep the checkout in place because the profile links to its plugin directories.
 
 ## First use
 
 | Sidebar entry | What you can do |
 | --- | --- |
+| Business dashboard | Review today's customer acquisition, email verification, sends, replies, and the seven-day sending trend. Open the floating assistant to ask about workspace data. |
 | Mail center | Connect your own mailbox in mail settings to use the inbox, drafts, and sending tasks. The message list starts empty. |
 | Customer acquisition | Search for leads or run an automated flow. For live searches, install and sign in to a supported Codex CLI and provide Chrome and network access. Keep the page open during automated flows. |
 | Customers | Select collected leads for the public pool, then claim customers for follow-up. Successful sends move them to the communication stage. Record negotiations, unsuitable customers, and regular customers with S/A/B/C ratings. |
+| Knowledge base | Upload and manage documents in the company workspace. The assistant searches documents visible to the signed-in account and cites the sources it uses. |
 
 ## Data and ports
 

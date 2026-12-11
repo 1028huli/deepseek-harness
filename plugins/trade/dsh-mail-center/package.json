@@ -11,6 +11,8 @@
   },
   "files": [
     "host.mjs",
+    "dashboard-mail.mjs",
+    "dashboard-navigation.patch",
     "service.mjs",
     "geeksend-routes.mjs",
     "geeksend-ui.js",

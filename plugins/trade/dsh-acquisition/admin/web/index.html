@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>天成教育 · 外贸工作台</title>
+    <link rel="icon" type="image/png" href="/trade-admin/tiancheng-logo.png" />
+    <link rel="stylesheet" href="/trade-admin/style.css" />
+    <link rel="stylesheet" href="/trade-admin/sign-in.css" />
+    <script type="module" src="/trade-admin/panel.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <div class="company-brand">
+          <img src="/trade-admin/tiancheng-logo.png" alt="" width="44" height="46" />
+          <div class="company-brand-wordmark"><strong>天成教育</strong><small lang="en">TIANCHENG EDUCATION</small></div>
+        </div>
+        <button class="login-menu-button login-only" type="button" aria-label="网站导航" data-en-label="Site navigation" aria-expanded="false" aria-controls="login-navigation"><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#list"></use></svg></button>
+        <nav class="login-nav login-only" id="login-navigation" aria-label="网站导航" data-en-label="Site navigation">
+          <a href="https://edu.ceo520.com/#products" target="_blank" rel="noopener noreferrer" data-en="Products">产品介绍</a>
+          <a href="https://edu.ceo520.com/#courses" target="_blank" rel="noopener noreferrer" data-en="Solutions">解决方案</a>
+          <a href="https://edu.ceo520.com/#cases" target="_blank" rel="noopener noreferrer" data-en="Customer stories">客户案例</a>
+          <a href="https://edu.ceo520.com/#articles" target="_blank" rel="noopener noreferrer" data-en="Resources">资源中心</a>
+          <a href="https://edu.ceo520.com/#about" target="_blank" rel="noopener noreferrer" data-en="About us">关于我们</a>
+        </nav>
+        <span id="workspace"></span>
+        <div class="account">
+          <span id="user"></span><button id="logout" hidden>退出登录</button>
+        </div>
+        <div class="login-tools login-only">
+          <label class="login-language">
+            <svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#globe"></use></svg>
+            <select aria-label="登录页语言" data-en-label="Sign-in language" id="login-language"><option value="zh-CN">简体中文</option><option value="en">English</option></select>
+            <svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#caret-down"></use></svg>
+          </label>
+          <a class="company-site" href="https://edu.ceo520.com/#home" target="_blank" rel="noopener noreferrer"><span data-en="Website">天成官网</span> <svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#arrow-up-right"></use></svg></a>
+        </div>
+      </div>
+    </header>
+    <main>
+      <p id="notice" role="status" hidden></p>
+      <section id="login" hidden>
+        <div class="login-stage">
+          <div class="login-introduction">
+            <span class="art-caption" lang="en">Trade workspace</span>
+            <h2 data-en="Trade workspace">外贸工作台</h2>
+            <p class="hero-description" data-en="An intelligent workspace for finding customers and expanding your global business.">面向外贸业务的智能工作平台，助力高效获客与全球业务拓展</p>
+            <ul class="workspace-areas">
+              <li><span class="area-symbol"><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#users"></use></svg></span><span data-en="Prospecting">客户开发</span></li>
+              <li><span class="area-symbol"><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#buildings"></use></svg></span><span data-en="Company research">企业背调</span></li>
+              <li><span class="area-symbol"><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#sparkle"></use></svg></span><span data-en="AI chat">AI 对话</span></li>
+            </ul>
+          </div>
+        <div class="login-panel">
+          <h1 data-en="Account sign-in">账号登录</h1>
+          <form id="signin">
+            <label for="signin-account"><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#user"></use></svg><span data-en="Account">登录账号</span></label>
+            <input id="signin-account" name="email" type="text" maxlength="180" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="邮箱或用户名" data-en-placeholder="Email or username" />
+            <label for="signin-password"><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#lock-key"></use></svg><span data-en="Password">密码</span></label>
+            <div class="password-field">
+              <input id="signin-password" name="password" type="password" required autocomplete="current-password" placeholder="请输入密码" data-en-placeholder="Enter your password" />
+              <button type="button" id="togglePassword" aria-controls="signin-password" aria-label="显示密码"><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#eye"></use></svg><span>显示</span></button>
+            </div>
+            <p id="signinError" role="alert" hidden></p>
+            <button class="login-submit" type="submit"><span>登录</span><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#arrow-right"></use></svg></button>
+          </form>
+          <p class="login-help" data-en="Contact your company administrator for an account or a password reset.">如需开通账号或重置密码，请联系公司管理员。</p>
+        </div>
+        </div>
+        <ul class="workspace-benefits">
+          <li><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#target"></use></svg><div><strong data-en="Prospecting">高效获客</strong><p data-en="Find and reach prospective buyers.">全球客户线索，精准触达</p></div></li>
+          <li><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#stack"></use></svg><div><strong data-en="Company research">深度背调</strong><p data-en="Understand and evaluate companies.">企业信息多维洞察与评估</p></div></li>
+          <li><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#cpu"></use></svg><div><strong data-en="AI assistance">AI 智能</strong><p data-en="Use AI chat to inform decisions.">AI 对话助力业务决策</p></div></li>
+          <li><svg class="brand-icon" aria-hidden="true" focusable="false"><use href="/trade-admin/sign-in-icons.svg#chart-bar"></use></svg><div><strong data-en="Productivity">业务提效</strong><p data-en="Manage your trade workflow in one place.">一站式外贸工作流管理</p></div></li>
+        </ul>
+      </section>
+      <section id="content" hidden>
+        <nav id="areas" aria-label="业务工作台" hidden></nav>
+        <button id="back" hidden>返回公司列表</button>
+        <div class="heading">
+          <h1 id="title"></h1>
+          <button id="primary" class="primary" hidden></button>
+        </div>
+        <div id="summary"></div>
+        <div id="rows" class="card"></div>
+        <div id="trade-dashboard" hidden></div>
+      </section>
+    </main>
+    <footer class="company-credit login-only">
+      <span data-en="Shenzhen Tiancheng Cloud Education Technology Co., Ltd.">深圳市天成云教育科技有限公司</span>
+      <span data-en="© 2025 Tiancheng Education. All rights reserved.">© 2025 天成教育 TIANCHENG EDUCATION. 保留所有权利。</span>
+    </footer>
+    <dialog id="dialog">
+      <form id="editor">
+        <h2></h2>
+        <div id="fields"></div>
+        <p id="formError" role="alert"></p>
+        <footer>
+          <button type="button" id="cancel">取消</button><button class="primary">保存</button>
+        </footer>
+      </form>
+    </dialog>
+  </body>
+</html>

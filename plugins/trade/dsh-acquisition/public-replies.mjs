@@ -48,23 +48,26 @@ function targetCustomer(store,log) {
   }
 }
 
-/** Group replies by canonical customer, using an exact unique mailbox only for unlinked or external records. */
-export function collectPublicReplies(store,external=[],handledThrough=()=>undefined) {
+/** Group replies by canonical customer. An owner scope also includes their existing customers. */
+export function collectPublicReplies(store,external=[],handledThrough=()=>undefined,scope) {
+  const inScope = entry => !scope || (entry.teamId === scope.teamId && entry.ownerId === scope.ownerId)
   const customers = new Map(store.customers.map(customer=>[JSON.stringify([customer.teamId,customer.id]),customer]))
   const localMessages = new Set(store.outboundEmailLogs.map(log=>JSON.stringify([log.teamId,log.ownerId,normalizedId(log.messageId)])))
   const touchpoints = new Map()
   for (const item of store.prospectTouchpoints) {
-    if(item.direction!=='inbound' || !item.messageId) continue
+    if(!inScope(item) || item.direction!=='inbound' || !item.messageId) continue
     const key=JSON.stringify([item.teamId,item.ownerId,normalizedId(item.messageId)])
     if (!touchpoints.has(key)) touchpoints.set(key,[])
     touchpoints.get(key).push(item)
   }
   const groups = new Map()
   for (const log of store.outboundEmailLogs) {
+    if (!inScope(log)) continue
     const key=JSON.stringify([log.teamId,log.ownerId,normalizedId(log.messageId)])
     if(log.repliedAt || touchpoints.has(key)) add(log,outboundReplies(log,touchpoints.get(key)||[]),false)
   }
   for (const {log,reply} of external) {
+    if (!inScope(log)) continue
     const key=JSON.stringify([log.teamId,log.ownerId,normalizedId(log.messageId)])
     if (!localMessages.has(key)) add(log,[reply],true)
   }
@@ -78,7 +81,7 @@ export function collectPublicReplies(store,external=[],handledThrough=()=>undefi
       const matches=store.customers.filter(item=>item.teamId===log.teamId && inputAddresses(item).has(normalizedAddress(log.to)))
       if (matches.length===1) customer=matches[0]
     }
-    if (!customer || customer.poolStatus!=='public') return
+    if (!customer || (customer.poolStatus!=='public' && (!scope || customer.ownerId!==scope.ownerId))) return
     const through=handledThrough(customer.id)
     const eligible=replies.filter(reply=>!through || reply.at>through)
     if (!eligible.length) return

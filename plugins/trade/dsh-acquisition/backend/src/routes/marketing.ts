@@ -805,6 +805,35 @@ function readReplyDecision(reply: LinkedReply) {
       decision.evidence===replyEvidenceKey(reply)));
 }
 
+export function workbenchMarketingSignals(ownerId: string, teamId: string) {
+  const store=getStore();
+  const configs=new Map(store.marketingConfigs.filter(config=>
+    config.ownerId===ownerId && config.teamId===teamId && config.status!=="cancelled"
+  ).map(config=>[config.id,config]));
+  const enrollments=store.marketingEnrollments.flatMap(enrollment=>{
+    const config=configs.get(enrollment.configId);
+    if (!config || enrollment.teamId!==teamId) return [];
+    const draft=drafts.get(enrollment.id);
+    return [{...enrollment, configName:config.name,
+      draft:draftMatchesRound(draft,enrollment) ? draft : undefined}];
+  });
+  const byCustomer=collectPublicReplies(store,latestMailReplies,()=>undefined,{ownerId,teamId});
+  const humanReplies=[];
+  for (const [customerId,entries] of byCustomer) {
+    for (const {log,reply} of entries) {
+      const enrollment=log.sequenceId && enrollments.find(item=>
+        item.configId===log.sequenceId && item.email.toLowerCase()===(log.to||"").toLowerCase());
+      const linked=enrollment ? {...reply,legacyKey:taskReplyKey(enrollment,log,reply)} : reply;
+      const verdict=readReplyDecision(linked)?.verdict || localReplyVerdict(linked);
+      if (verdict==="human") humanReplies.push({customerId,id:reply.requestId || reply.key,at:reply.at});
+    }
+  }
+  const reviews=[...publicReplyReviews.values()].flatMap(entry=>
+    entry.log.ownerId===ownerId && entry.log.teamId===teamId && entry.verdict==="needs_review"
+      ? [{customerId:entry.customer.id,at:entry.reply.at}] : []);
+  return {enrollments,humanReplies,reviews};
+}
+
 function resolveReplyDecision(store: ReturnType<typeof getStore>, ownerId: string, teamId: string, reply: LinkedReply) {
   const decision=readReplyDecision(reply);
   if (decision) return decision;

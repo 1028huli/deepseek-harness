@@ -7,6 +7,7 @@ const $ = id => root.getElementById(id)
 const labels = {all:'全部名单',collected:'待发信',queued:'已加入任务',sent:'已发信',talking:'沟通中',unsuitable:'不合适',negotiating:'成交中',regular:'熟客'}
 let list=[], owner,team,statusFilter='all',countryFilter='',page=1,currentPage='search',current,serial=0,busy=false
 let scope='collected',sidebar=false
+let workbenchCustomer
 let verificationConfigured=false
 let otTargets=[], otConfigName='自动化任务', otFromTasks=false, otStep='rules'
 let pickerRows=[], pickerPage=1, pickerRequest=0
@@ -48,6 +49,7 @@ async function saveCustomerGrade(row,select,noticeId){
 function go(mode,args={}) {
   if ($('detail').open) $('detail').close()
   currentPage=mode
+  workbenchCustomer=mode==='customers' ? args.workbenchCustomer : null
   const inSection=['customers','marketing'].includes(mode)
   $('pages').hidden=sidebar && inSection
   $('sectionNav').hidden=!sidebar || !inSection
@@ -86,6 +88,18 @@ async function refresh(change) {
     }
     const eligible=new Set(list.filter(canQueue).map(r=>r.id));for(const id of selected)if(!eligible.has(id))selected.delete(id)
     $('notice').textContent='';draw();void refreshAutomationControl()
+    if(workbenchCustomer && currentPage==='customers' && root.host.isConnected){
+      const target=workbenchCustomer
+      workbenchCustomer=null
+      const row=list.find(r=>target.customerId ? r.customerId===target.customerId : r.id===target.id)
+      if(!row){$('notice').textContent='这位客户已更新或移出当前可见范围。';return}
+      scope=row.poolStatus==='public'?'public':row.customerId?'mine':'collected'
+      statusFilter='all';countryFilter='';page=1;selected.clear()
+      $('query').value='';$('rating').value=''
+      draw();openDetail(row)
+      if(target.section==='reply' && !$('customerReplyReview').hidden) $('customerReplyReview').scrollIntoView({block:'nearest'})
+      if(target.section==='history') $('history').scrollIntoView({block:'nearest'})
+    }
   }catch(e){ if(n===serial)$('notice').textContent=e.message;if(change)throw e }
 }
 function canQueue(r){return !!r.emails.length && !r.queued}
@@ -1234,7 +1248,7 @@ async function openMkDetail(id,refreshing=false,enrollmentId=''){
     detailEnrollments=enrollments||[]
     if(enrollmentId && !detailEnrollments.some(entry=>entry.id===enrollmentId)){
       detailEnrollments=[]
-      $('mkDraftNotice').textContent='这条回复已更新，请刷新客户列表。'
+      $('mkDraftNotice').textContent='这条任务邮件已更新，请刷新后重试。'
       return
     }
     if(enrollmentId)activeMessageId=enrollmentId
@@ -1273,5 +1287,13 @@ async function openMkDetail(id,refreshing=false,enrollmentId=''){
 }
 setInterval(()=>void pollExecution(),2500)
 setInterval(()=>{if(root.host.isConnected&&!document.hidden&&currentPage==='marketing')void loadMkConfigs()},30000)
-return entry=>{sidebar=entry==='customers';go(entry || 'search')}
+return (entry,target)=>{
+  sidebar=entry==='customers'
+  if(!target){go(entry || 'search');return}
+  for(const id of ['emailDetail','mkDetail','detail']) if($(id).open) $(id).close()
+  if(target.type==='task'){
+    go('marketing')
+    void openMkDetail(target.id,false,target.enrollmentId)
+  } else go('customers',{workbenchCustomer:target})
+}
 }

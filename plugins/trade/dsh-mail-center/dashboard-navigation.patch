@@ -1,0 +1,53 @@
+--- a/mail-entry.ts
++++ b/mail-entry.ts
+@@ -1 +1 @@
+-export { initializeMail } from './src/prototype-api'
++export { initializeMail, openDashboardMail } from './src/prototype-api'
+--- a/src/prototype-api.ts
++++ b/src/prototype-api.ts
+@@ -180,7 +180,7 @@
+ } from "./modules/navigation";
+ import { disposeContainerLoad, renderContainerLoad } from "./modules/container-load";
+ import { renderEmailReturnFlow } from "./modules/email-return-flow";
+-import { MAIL_SECTION_ITEMS, loadMailCenter, mcComposeDraftSaveNow, renderMailSectionNav } from "./modules/mail-center";
++import { MAIL_SECTION_ITEMS, loadMailCenter, locateMailCenterMessage, mcComposeDraftSaveNow, renderMailSectionNav } from "./modules/mail-center";
+ import { loadOrders, openOrderDetail, ordWireList } from "./modules/orders";
+ import { bindFileCenterEvents, loadFileCenter } from "./modules/file-center";
+ import { leaveAutoFlowAccount, renderAutoFlow, renderAutoFlowHistory, startAutoFlowScheduler, stopAutoFlowFeed, stopAutoFlowMonitor } from "./modules/auto-flow-tasks";
+@@ -4364,6 +4364,10 @@
+   after?.()
+ }
+ 
++export function openDashboardMail(id: string, reply = false) {
++  activateNavView('mail-center', () => { void locateMailCenterMessage(id, 'inbound', reply) })
++}
++
+ export async function initializeMail() {
+   state.user = (await api<{ user: User }>('/api/auth/me')).user
+   await (await import('./modules/platform-approvals')).loadIamCapabilities(state.user)
+--- a/src/modules/mail-center.ts
++++ b/src/modules/mail-center.ts
+@@ -1293,8 +1293,13 @@
+     toast("这条没有邮件原文（跟进记录 / 待办 / 打开点击），定位不了邮件列表", "warn");
+     return;
+   }
++  await locateMailCenterMessage(mailId, event.direction === "inbound" ? "inbound" : "outbound");
++}
++
++export async function locateMailCenterMessage(mailId: string, direction: "inbound" | "outbound", reply = false) {
+   mailCenterState.tab = "inbox";
+-  mailCenterState.folder = event.direction === "inbound" ? "inbox" : "sent";
++  mailCenterState.folder = direction === "inbound" ? "inbox" : "sent";
++  mailCenterState.activeAccountId = "";
+   mailCenterState.direction = "";
+   mailCenterState.keyword = "";
+   mailCenterState.activeMessageId = "";
+@@ -1304,5 +1309,8 @@
+   renderMailSectionNav();
+   await loadMailCenterMessages({ silent: true, focusId: mailId });
+   await openMailCenterMessage(mailId);
++  if (reply && mailCenterState.activeMessage?.id === mailId) {
++    openMailCenterInlineCompose(mailCenterState.activeMessage, "reply");
++  }
+   focusLocatedMessageRow(mailId);
+ }

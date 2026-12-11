@@ -1,0 +1,51 @@
+const zh = {
+  language: 'zh-CN', title: '业务看板', loading: '正在读取业务数据…', refresh: '刷新', refreshed: '更新于',
+  error: '暂时无法读取业务看板，请稍后刷新。', navigationError: '暂时无法打开这封邮件，请刷新后重试。',
+  workspaceError: '暂时无法打开客户管理，请刷新后重试。',
+  collected: '今日采集客户', withEmail: '有邮箱的客户', verified: '邮箱验证通过', sent: '今日发信客户', replied: '今日回复客户',
+  collectedHint: '今天新增的采集客户', withEmailHint: '今日采集中至少有一个邮箱', verifiedHint: '今日采集中至少有一个邮箱通过',
+  sentHint: '今日成功发信的去重客户', repliedHint: '今日确认本人回信的去重客户',
+  customerUnavailable: '当前账号暂无可用的采集数据来源', verifyUnavailable: '当前工作台尚未接入邮箱验证数据',
+  mailUnavailable: '当前工作台尚未接入邮件中心数据', customerUnit: '家', mailUnit: '封',
+  region: '今日采集客户分布', countryLabel: '国家 / 地区', companyLabel: '公司', unknownCountry: '国家未识别',
+  unknownCompany: '公司未匹配', emptyCountries: '今天暂无新增采集客户', more: '显示更多',
+  inquiries: '询盘收件箱', todayInbox: '今日来信', byCountry: '按国家', byCompany: '按公司', noInquiries: '今天暂无匹配的询盘来信',
+  mailbox: '邮件处理', pending: '待回复', answered: '已回复', noPending: '暂无待回复询盘', noAnswered: '暂无已回复询盘',
+  noSubject: '无主题', openMail: '打开原信', replyNow: '去回复',
+  trend: '近 7 天发信趋势', trendCaption: '成功发送 · 按邮件计数', total: '共',
+  business: '今日业务概况', regionCount: '个国家 / 地区', geographyRanking: '采集排名', regionMark: '采集客户',
+  emailCoverage: '邮箱覆盖率', verificationRate: '邮箱验证通过率', todaySent: '今日成功发信',
+  pendingTotal: '待回复会话', share: '占比', subject: '邮件主题', receivedAt: '接收时间', status: '状态', action: '操作',
+  actions: '下一步处理', noActions: '当前暂无待处理事项', actionsUnavailable: '当前暂无可用的待办数据',
+  processReplies: '优先回复客户询盘',
+  reviewVerification: '查看邮箱验证进度', missingEmails: '补充客户联系方式', reviewCustomers: '查看客户',
+  waitingVerification: '家客户尚未确认有有效邮箱', missingContactCount: '家新采集客户缺少邮箱', mailToReply: '条会话待回复',
+}
+const en = {
+  language: 'en', title: 'Business dashboard', loading: 'Loading business data…', refresh: 'Refresh', refreshed: 'Updated',
+  error: 'Could not load the dashboard. Try refreshing in a moment.', navigationError: 'Could not open this email. Refresh and try again.',
+  workspaceError: 'Could not open Customers. Refresh and try again.',
+  collected: 'Customers collected today', withEmail: 'Customers with email', verified: 'Email verified', sent: 'Customers emailed today', replied: 'Customers replying today',
+  collectedHint: 'Customers added by prospecting today', withEmailHint: 'Collected today with at least one address', verifiedHint: 'Collected today with at least one verified address',
+  sentHint: 'Distinct customers successfully emailed', repliedHint: 'Distinct customers with confirmed human replies',
+  customerUnavailable: 'Prospecting data is unavailable for this account', verifyUnavailable: 'Email verification data is unavailable',
+  mailUnavailable: 'Mail Center data is unavailable for this workspace', customerUnit: 'companies', mailUnit: 'emails',
+  region: 'Customers collected by country', countryLabel: 'Country or region', companyLabel: 'Company', unknownCountry: 'Unknown country',
+  unknownCompany: 'Unmatched company', emptyCountries: 'No customers collected today', more: 'Show more',
+  inquiries: 'Inquiry inbox', todayInbox: 'Received today', byCountry: 'By country', byCompany: 'By company', noInquiries: 'No matching inquiries today',
+  mailbox: 'Email follow-up', pending: 'Awaiting reply', answered: 'Replied', noPending: 'No inquiries awaiting reply', noAnswered: 'No replied inquiries',
+  noSubject: 'No subject', openMail: 'Open email', replyNow: 'Reply',
+  trend: 'Emails sent over the last 7 days', trendCaption: 'Successfully sent emails', total: 'Total',
+  business: 'Today at a glance', regionCount: 'countries / regions', geographyRanking: 'Top regions', regionMark: 'Customers collected',
+  emailCoverage: 'Email coverage', verificationRate: 'Email verification rate', todaySent: 'Successfully sent today',
+  pendingTotal: 'Threads awaiting reply', share: 'Share', subject: 'Subject', receivedAt: 'Received at', status: 'Status', action: 'Action',
+  actions: 'Next actions', noActions: 'Nothing needs attention right now', actionsUnavailable: 'No action data is available',
+  processReplies: 'Reply to customer inquiries',
+  reviewVerification: 'Review email verification', missingEmails: 'Complete customer contact details', reviewCustomers: 'View customers',
+  waitingVerification: 'customers without a verified address', missingContactCount: 'new customers without an email', mailToReply: 'threads awaiting reply',
+}
+
+export function dashboardText(language) {
+  const messages = language === 'zh-CN' ? zh : en
+  return (key) => messages[key] ?? key
+}

@@ -7,8 +7,13 @@ const require=createRequire(new URL('./runtime/package.json',import.meta.url))
 const {build}=await import(require.resolve('vite/package.json').replace('package.json','dist/node/index.js'))
 const base=fileURLToPath(new URL('./runtime/frontend/',import.meta.url))
 const compose=join(base,'src/modules/mail-center.ts')
-if(!readFileSync(compose,'utf8').includes('"/api/mail-center/geeksend/send"')){
-  execFileSync('patch',['--batch','--forward','-p1','-i',fileURLToPath(new URL('./geeksend-compose.patch',import.meta.url))],{cwd:base,stdio:'inherit'})
+for(const [patch,marker] of [
+  ['geeksend-compose.patch','"/api/mail-center/geeksend/send"'],
+  ['dashboard-navigation.patch','export async function locateMailCenterMessage('],
+]){
+  if(!readFileSync(compose,'utf8').includes(marker)){
+    execFileSync('patch',['--batch','--forward','-p1','-i',fileURLToPath(new URL(patch,import.meta.url))],{cwd:base,stdio:'inherit'})
+  }
 }
 const dist=fileURLToPath(new URL('./dist/',import.meta.url))
 mkdirSync(dist,{recursive:true})

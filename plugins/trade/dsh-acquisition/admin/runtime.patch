@@ -1,0 +1,696 @@
+--- a/backend/src/iam/iam-foundation.ts
++++ b/backend/src/iam/iam-foundation.ts
+@@ -106 +106 @@
+-  "platform.dashboard.read", "platform.tenant.metadata.read", "platform.tenant.create",
++  "platform.dashboard.read", "platform.tenant.metadata.read", "platform.tenant.create", "platform.tenant.member.manage",
+--- a/backend/src/iam/iam-management-service.ts
++++ b/backend/src/iam/iam-management-service.ts
+@@ -2,0 +3 @@
++import { lockCompanySeats } from "./company-seats.js";
+@@ -329 +330,3 @@
+-      await assertTenantOperator(pool, actor, tenantId, permission);
++      const actorPermission = isPlatformIdentity(actor) && (operation === "member.create" || operation === "member.update")
++        ? "platform.tenant.member.manage" : permission;
++      await assertTenantOperator(pool, actor, tenantId, actorPermission);
+@@ -337,0 +341 @@
++        const seats = operation === "member.create" || operation === "member.update" ? await lockCompanySeats(connection, tenantId) : null;
+@@ -338,0 +343 @@
++          seats!.requireFree();
+@@ -344 +349 @@
+-          const legacyRole = ["sales", "manager", "admin"].includes(role.code) ? role.code : "sales";
++          const legacyRole = protectedRoleTemplate(role.code) ?? (["sales", "manager", "admin"].includes(role.code) ? role.code : "sales");
+@@ -355,0 +361 @@
++          if (membership.status !== "active" && status === "active") seats!.requireFree();
+--- a/backend/src/iam/platform-operations-service.ts
++++ b/backend/src/iam/platform-operations-service.ts
+@@ -1 +1 @@
+-import { createHash, randomUUID } from "node:crypto";
++import { createHash, randomBytes, randomUUID } from "node:crypto";
+@@ -2,0 +3 @@
++import { lockCompanySeats } from "./company-seats.js";
+@@ -21,0 +23,3 @@
++  /** Replaces a company member's password and returns the new credential once. */
++  resetMemberPassword(actor: SessionUser, tenantId: string, userId: string, context?: AuditContext): Promise<{ email: string; password: string }>;
++  setSeatLimit(actor: SessionUser, tenantId: string, limit: number, context?: AuditContext): Promise<Record<string, unknown>>;
+@@ -250,0 +255 @@
++        (await lockCompanySeats(connection, tenantId)).requireFree();
+@@ -265,0 +271,36 @@
++      });
++    },
++
++    async resetMemberPassword(actor, tenantId, userId, context) {
++      if (actor.role !== "super_admin") fail(403, "仅平台管理员可以重置员工密码");
++      return withTransaction(pool, async (connection) => {
++        const operatorId = await requirePlatformPermission(connection, actor, "platform.tenant.member.manage");
++        const [[tenant]] = await connection.execute<mysql.RowDataPacket[]>(
++          "SELECT id FROM tenants WHERE id = ? FOR UPDATE", [tenantId]);
++        if (!tenant) fail(404, "公司不存在");
++        const [[member]] = await connection.execute<mysql.RowDataPacket[]>(
++          `SELECT tm.id, u.email FROM tenant_memberships tm
++           JOIN users u ON u.id = tm.user_id AND u.team_id = tm.tenant_id
++           WHERE tm.tenant_id = ? AND tm.user_id = ?
++             AND tm.status IN ('active', 'suspended') AND u.status IN ('active', 'disabled')
++             AND u.role <> 'super_admin' FOR UPDATE`, [tenantId, userId]);
++        if (!member) fail(404, "员工不存在或不属于该公司");
++        const password = randomBytes(18).toString("base64url");
++        await connection.execute(
++          "UPDATE users SET password_hash = ?, auth_version = auth_version + 1 WHERE id = ? AND team_id = ?",
++          [await hashPassword(password), userId, tenantId]);
++        await writeAudit(connection, operatorId, "platform.tenant.member.password.reset", "tenant_membership",
++          member.id, tenantId, "平台管理员重置员工密码", { userId }, context);
++        return { email: String(member.email), password };
++      });
++    },
++
++    async setSeatLimit(actor, tenantId, limit, context) {
++      if (!Number.isInteger(limit) || limit < 1 || limit > 10000) fail(400, "人数上限需为 1 至 10000 的整数");
++      return withTransaction(pool, async (connection) => {
++        const operatorId = await requirePlatformPermission(connection, actor, "platform.tenant.create");
++        const seats = await lockCompanySeats(connection, tenantId);
++        if (limit < seats.used) fail(409, "人数上限不能低于当前启用人数");
++        await connection.query("UPDATE tenants SET seat_limit = ?, updated_at = NOW(3) WHERE id = ?", [limit, tenantId]);
++        await writeAudit(connection, operatorId, "platform.tenant.seats", "tenant", tenantId, tenantId, "调整人数上限", { limit }, context);
++        return { seatLimit: limit };
+--- /dev/null
++++ b/backend/src/iam/company-seats.ts
+@@ -0,0 +1,18 @@
++import type mysql from "mysql2/promise";
++
++/** Serializes seat changes and admissions for one company until the caller commits. */
++export async function lockCompanySeats(connection: mysql.PoolConnection, tenantId: string) {
++  const [companies] = await connection.execute<mysql.RowDataPacket[]>(
++    "SELECT seat_limit FROM tenants WHERE id = ? FOR UPDATE", [tenantId]);
++  if (!companies.length) throw Object.assign(new Error("公司不存在"), { status: 404 });
++  const [active] = await connection.execute<mysql.RowDataPacket[]>(
++    "SELECT id FROM tenant_memberships WHERE tenant_id = ? AND status = 'active' FOR UPDATE", [tenantId]);
++  return {
++    used: active.length,
++    requireFree() {
++      if (active.length >= Number(companies[0].seat_limit)) {
++        throw Object.assign(new Error("公司启用人数已达上限，请联系平台管理员增加名额"), { status: 409 });
++      }
++    }
++  };
++}
+--- /dev/null
++++ b/backend/src/acquisition-discovery.ts
+@@ -0,0 +1,321 @@
++// Shared by the task form, the runner prompt and the candidate import gate.
++export const discoverySites = [
++  { name: "阿里巴巴国际站", host: "alibaba.com" },
++  { name: "1688", host: "1688.com" },
++  { name: "中国制造网", host: "made-in-china.com" },
++  { name: "环球资源", host: "globalsources.com" },
++  { name: "Europages", host: "europages.com" },
++  { name: "领英（LinkedIn）", host: "linkedin.com" }
++] as const;
++
++export interface FlowCollection {
++  requireEmail: boolean;
++  country: string;
++}
++export interface CollectionPolicy {
++  requireEmail: boolean;
++  countries: string[];
++}
++const isoCodes = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" ");
++const zhRegions = new Intl.DisplayNames(["zh-CN"], { type: "region" });
++const enRegions = new Intl.DisplayNames(["en"], { type: "region" });
++export const flowCountries = isoCodes.map(code => ({ code, name: zhRegions.of(code)!, english: enRegions.of(code)! }))
++  .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
++export const flowCountryAliases: Record<string, string[]> = {
++  US: ["USA", "U.S.", "U.S.A.", "United States of America", "美国"], GB: ["UK", "U.K.", "Great Britain", "英国"],
++  AE: ["UAE", "阿联酋"], KR: ["South Korea", "韩国"], CZ: ["Czech Republic", "捷克"], TR: ["Turkey", "土耳其"],
++  RU: ["Russian Federation"], VN: ["Viet Nam"], HK: ["香港", "Hong Kong"], MO: ["澳门", "Macao"], TW: ["台湾", "Taiwan"]
++};
++const countryByName = new Map<string,string>();
++for (const {code,name,english} of flowCountries) {
++  for (const label of [name, english, ...(flowCountryAliases[code] ?? [])]) countryByName.set(label.toLowerCase(), code);
++}
++const namesPattern = [...countryByName.keys()].sort((a,b) => b.length-a.length).map(name => {
++  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
++  return /[a-z]/i.test(name) ? "(?<![a-z])" + escaped + "(?![a-z])" : escaped;
++}).join("|");
++const countryPattern = new RegExp(namesPattern, "giu");
++function countryCodesIn(text: string) {
++  const names = [...text.matchAll(countryPattern)].map(match => countryByName.get(match[0].toLowerCase())!);
++  // In prose, short country codes that are ordinary words (IN, IT, NO) are ambiguous.
++  const codes = text.match(/(?<![A-Za-z])(?:US|GB|DE|FR|JP|CN|CA|AU|NZ|AE|BR|KR|MX|SG|NL)(?![A-Za-z])/g) ?? [];
++  return [...names, ...codes];
++}
++export function collectionPolicy(collection: FlowCollection, name: string, goal: string): CollectionPolicy {
++  const countries = collection.country ? [...new Set([collection.country, ...countryCodesIn(name), ...countryCodesIn(goal)])] : [];
++  return { requireEmail: collection.requireEmail, countries };
++}
++export function matchesCollectionCountry(countries: string[], country: string) {
++  if (!countries.length) return true;
++  return countries.includes(country.trim().toUpperCase()) || countryCodesIn(country).some(code => countries.includes(code));
++}
++
++export interface DiscoveryScope {
++  mode: "all" | "selected";
++  sites: string[];
++  links: string[];
++}
++
++function publicLink(value: string): URL {
++  let link: URL;
++  try { link = new URL(value.includes("://") ? value : "https://" + value); }
++  catch { throw new Error("请输入有效的公开网站链接"); }
++  const host = link.hostname.toLowerCase();
++  if (!/^https?:$/.test(link.protocol) || link.username || link.password || link.port ||
++      !/^(?:[a-z\d-]+\.)+[a-z][a-z\d-]+$/i.test(host) ||
++      /\.(localhost|local|internal|lan|home|test|invalid)$/.test(host)) {
++    throw new Error("请输入公开网站的 HTTP 或 HTTPS 链接");
++  }
++  link.hash = "";
++  return link;
++}
++
++export function normalizeDiscoveryScope(scope?: DiscoveryScope): DiscoveryScope {
++  if (!scope || scope.mode === "all") return {mode:"all", sites:[], links:[]};
++  if (scope.mode !== "selected" || !Array.isArray(scope.sites) || !Array.isArray(scope.links) ||
++      scope.sites.some(host => !discoverySites.some(site => site.host === host))) throw new Error("搜索平台无效");
++  const sites = [...new Set(scope.sites)];
++  if (scope.links.length > 12 || scope.links.some(link => typeof link !== "string" || !link.trim() || link.length > 2048)) {
++    throw new Error("最多填写 12 个公开链接，每个限 2048 字符");
++  }
++  const links = [...new Set(scope.links.map(value => publicLink(value.trim()).href))];
++  if (!sites.length && !links.length) throw new Error("请至少选择一个平台或填写一个链接");
++  return {mode:"selected", sites, links};
++}
++
++const buyerPlatforms = ["alibaba.com", "made-in-china.com"] as const;
++type BuyerPlatform = typeof buyerPlatforms[number];
++
++export function selectedBuyerPlatforms(scope?: DiscoveryScope): BuyerPlatform[] {
++  if (scope?.mode !== "selected") return [];
++  return buyerPlatforms.filter(domain => scope.sites.includes(domain) || scope.links.some(value => {
++    const url = publicLink(value);
++    return url.hostname.replace(/^www\./, "") === domain && url.pathname === "/" && !url.search;
++  }));
++}
++
++function selectsLinkedIn(scope?: DiscoveryScope) {
++  return scope?.mode === "selected" && scope.sites.includes("linkedin.com");
++}
++
++export function usesProductKeywords(scope?: DiscoveryScope) {
++  return selectsLinkedIn(scope) || selectedBuyerPlatforms(scope).length > 0;
++}
++
++function productTerms(keywords: string) {
++  return [...new Set(keywords.split(/[,，;；\n]/).map(term => term.trim())
++    .filter(term => term && term.length <= 80 && term.split(/\s+/).length <= 8))];
++}
++
++function queryProduct(terms: string[]) {
++  const firstTerm = terms.find(term => /^[a-z0-9][a-z0-9 '’&+/-]*$/i.test(term));
++  return firstTerm || "<English product term>";
++}
++
++function buyerSearchPlan(scope: DiscoveryScope, terms: string[]) {
++  const platforms = selectedBuyerPlatforms(scope);
++  if (!platforms.length) return "";
++  const queryTerm = queryProduct(terms);
++  const steps = [
++    "Execute these steps in order for the marketplace channels listed below. For other selected sources, use their own entry links.",
++    "1. Start with short product or application terms. Use the task goal and seller's product summary to derive English product terms if needed. Replace <English product term> with an actual product phrase before searching. Try one product at a time, then synonyms and broader category terms. Never start by listing familiar companies or searching for their names.",
++  ];
++  if (terms.length) steps.push("Product terms to try or translate: " + JSON.stringify(terms));
++  if (platforms.includes("alibaba.com")) {
++    steps.push(
++      "Alibaba.com: search official buyer stories by product: site:supplier.alibaba.com/buyer_story/ " + queryTerm + " and site:buyer.alibaba.com/buyer/detail/ " + queryTerm + ". Open matching buyer stories and read who sourced what.",
++      "Also look up the product in the Alibaba RFQ marketplace https://sourcing.alibaba.com/rfq_search_list.htm and open individual buying requests. If an entry is unavailable, try the other channel or a product synonym. Search within Alibaba until a source identifies the buyer."
++    );
++  }
++  if (platforms.includes("made-in-china.com")) {
++    steps.push(
++      "Made-in-China.com: search Easy Sourcing requests by product: site:sourcing.made-in-china.com/buyer-request/ " + queryTerm + " or site:sourcing.made-in-china.com/request/ " + queryTerm + ". Open the matching buying request detail.",
++      "If indexing is sparse, browse the relevant category in All Sourcing Requests: https://sourcing.made-in-china.com/sourcingrequest?cat=&excat=&keyword=&page=1&pdate=&region=&sort=&type=buyerCatalog&way=inner . Check the requested product on the detail page.",
++      "Read the requester's published company identity, country, product and quantity if available. The suppliers who quoted and the sellers advertising similar products are not the requester."
++    );
++  }
++  steps.push(
++    "2. Extract the published buyer company name from each opened case or RFQ detail and quote the passage identifying the company and its sourcing activity in sources[].evidence. Include buyer_identity in that citation's fields only when the source names this company as the purchaser. Skip anonymous, masked or login-only identities with reason buyer_identity_unverified. Record the request URL in skipped. Do not infer a company from a country, a contact's first name, a logo, a supplier listing, a guide's bibliography or a search snippet.",
++    "3. Only now search the extracted company name for its official website. Confirm the same organization, business fit and public contact information. Return the official website in website and a separate official-page citation in sources that identifies the company by name in its title or evidence and explains its business fit. If the official site cannot be verified, record official_site_unverified in skipped. Historical buyer cases establish past sourcing, not a current open order."
++  );
++  return steps.join("\n");
++}
++
++function linkedInSearchPlan(terms: string[]) {
++  return [
++    "LinkedIn company discovery: derive a short English product phrase, target business role and market from the request and seller background. Search one combination at a time. Start with the product, never a list of company names.",
++    "Search formula: site:linkedin.com/company/ " + queryProduct(terms) + " <target buyer role> <market>. Replace placeholders before searching; vary product synonyms, roles or regions from the goal. A role could be distributor, importer or sourcing agency.",
++    "Use the browser to search the public web. If Google is unavailable, try Yahoo! JAPAN at https://search.yahoo.co.jp/search?p= with the same URL-encoded query, keeping the requested market. Open matching LinkedIn company pages and read About. Exclude personal profiles, jobs and posts.",
++    "If the profile opens, cite its company URL with fields company_profile and business_fit, its company name in title, and the passage explaining its activity in evidence. If Website is shown on this profile, copy its official URL to profileWebsite in this citation. If LinkedIn requires login, only use a visible search result explicitly naming the company and describing its relevant business. Cite the actual scoped search results URL with fields indexed_company_profile and business_fit, the result title and verbatim excerpt, and profileUrl set to the LinkedIn company URL shown in that result. Label this as search-result evidence in searchReport. Do not describe an unread page as opened.",
++    "Follow the website listed on the profile or look up the discovered name and market. Open the official site, match the organization and product or channel role, and cite a separate official page with its published company or trading name, the supporting passage and field business_fit. Open the official contact page and quote any published email, phone or WhatsApp in a citation. Skip ambiguous identities, inaccessible official sites and unsupported contacts. Describe the business match as a potential customer; claim an active buying request only with separate evidence."
++  ].join("\n");
++}
++
++const linkedInPolicyVersion = "Product-first company discovery v2";
++const buyerPolicyVersion = "Product-first buyer evidence v1";
++
++// The task already persists its exact prompt. Keep the normalized scope ahead
++// of the user goal so retries and polling after a service restart use that scope.
++const prefix = "Discovery scope: ";
++export function discoveryDirective(scope?: DiscoveryScope, productKeywords = "", collection?: CollectionPolicy) {
++  const policy = normalizeDiscoveryScope(scope);
++  const guide = policy.mode === "all"
++    ? "Search the public web without a site restriction. Explore the relevant public platforms (" + discoverySites.map(x => x.host).join(", ") + "), trade directories and company websites according to the buyer profile and time budget."
++    : "Discover buyers only from the selected platforms or supplied entry links. Open the supplied links with their query parameters, or search site:DOMAIN for the chosen platforms. For each accepted company cite an actual discovery page on a selected site in sources, with evidence identifying the buyer. For a custom directory or search URL cite that supplied entry page as discovery evidence and the specific company result. For a search-engine homepage cite its actual search results URL and the result page. Preserve supplied search terms and any filters; from a search homepage construct a relevant query. Official company sites may supplement contact evidence. Follow the platform-specific evidence rules below when provided. If a platform has no usable discovery evidence skip it; never fill the quota with unrelated off-platform discoveries.";
++  const header = prefix + JSON.stringify({ ...policy, collection });
++  const terms = productTerms(productKeywords);
++  const linkedIn = selectsLinkedIn(policy);
++  const plans = [buyerSearchPlan(policy, terms), linkedIn ? linkedInSearchPlan(terms) : ""].filter(Boolean);
++  if (!plans.length) return [header, guide].join("\n");
++  return [header, linkedIn ? linkedInPolicyVersion : buyerPolicyVersion, guide, ...plans].join("\n");
++}
++function promptBody(prompt: string) {
++  return prompt.replace(/^\[\[gj-cli-options [^\n]*\]\]\n/, "");
++}
++export function usesBuyerEvidencePolicy(prompt: string) {
++  const lines = promptBody(prompt).split("\n", 3);
++  return lines[0] === "Use $lfind." && lines[1]?.startsWith(prefix) && [buyerPolicyVersion, linkedInPolicyVersion].includes(lines[2]);
++}
++export function persistedCollectionPolicy(prompt: string): CollectionPolicy | undefined {
++  const body = promptBody(prompt);
++  if (!body.startsWith("Use $lfind.\n" + prefix)) return;
++  return JSON.parse(body.split("\n", 2)[1].slice(prefix.length)).collection;
++}
++export function persistedDiscoveryScope(prompt: string) {
++  const body = promptBody(prompt);
++  if (!body.startsWith("Use $lfind.\n" + prefix)) return normalizeDiscoveryScope();
++  const line = body.split("\n", 2)[1];
++  return normalizeDiscoveryScope(JSON.parse(line.slice(prefix.length)));
++}
++function matchesHost(host: string, allowed: string) {
++  return host === allowed || host.endsWith("." + allowed);
++}
++interface Citation { personName?: string; personTitle?: string; url?: string; profileUrl?: string; profileWebsite?: string; evidence?: string; title?: string; fields?: string[] }
++interface Buyer { company: string; website: string }
++
++function buyerDetail(page: URL, platform: BuyerPlatform) {
++  if (platform === "made-in-china.com") {
++    return page.hostname === "sourcing.made-in-china.com" && /^\/(buyer-request|request)\/[^/]+\/[^/]+/i.test(page.pathname);
++  }
++  if (page.hostname === "supplier.alibaba.com" && /^\/buyer_story\/.+[^/]$/i.test(page.pathname)) return true;
++  if (page.hostname === "buyer.alibaba.com" && /^\/buyer\/detail\/.+/i.test(page.pathname)) return true;
++  if (!["sourcing.alibaba.com", "rfq.alibaba.com"].includes(page.hostname)) return false;
++  return /(?:rfq|quotation|request)[-_\/]?detail/i.test(page.pathname)
++    || (/^\/rfq\/.+\.html?$/i.test(page.pathname) && !/(list|form|search|market|landing)/i.test(page.pathname));
++}
++
++function mentionsBuyer(evidence: string, name: string) {
++  const words = (text: string) => text.normalize("NFKC").toLowerCase().replace(/&/g, " and ")
++    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
++  const buyer = words(name).replace(/\s+(inc|incorporated|corp|corporation|llc|ltd|limited)$/i, "");
++  if (buyer.length < 2 || /^(unknown|anonymous|buyer|undisclosed|n a|未知|匿名)$/.test(buyer) || /[*＊]/.test(name)) return false;
++  const excerpt = words(evidence);
++  if (/^[\p{Script=Latin}\p{N} ]+$/u.test(buyer)) {
++    const latinWords = excerpt.replace(/[^\p{Script=Latin}\p{N} ]/gu, " ");
++    return (" " + latinWords + " ").includes(" " + buyer + " ");
++  }
++  return excerpt.includes(buyer);
++}
++
++export function personalLinkedInUrl(value?: string): string | undefined {
++  if (!value) return;
++  try {
++    const link = publicLink(value.trim());
++    if (!/^(?:(?:www|[a-z]{2})\.)?linkedin\.com$/.test(link.hostname)) return;
++    const slug = decodeURIComponent(link.pathname).match(/^\/in\/([\p{L}\p{M}\p{N}_-]+)\/?$/u)?.[1];
++    if (slug) return "https://www.linkedin.com/in/" + encodeURIComponent(slug);
++  } catch { return; }
++}
++
++export function verifiedPersonalProfile(buyer: Buyer, source: Citation) {
++  const name = source.personName?.trim();
++  const profile = personalLinkedInUrl(source.profileUrl);
++  if (!source.fields?.includes("person_linkedin") || !name || !profile || !source.url || !source.evidence) return;
++  if (!mentionsBuyer(source.evidence, name)) return;
++  const direct = personalLinkedInUrl(source.url);
++  if (direct) {
++    if (direct !== profile || !mentionsBuyer(source.evidence, buyer.company)
++      || /\b(?:former(?:ly)?|previously|ex[- ]employee)\b|前任|曾任/i.test(source.evidence)) return;
++  } else {
++    try {
++      const official = publicLink(buyer.website).hostname.replace(/^www\./, "");
++      if (discoverySites.some(site => matchesHost(official, site.host))
++        || !matchesHost(publicLink(source.url).hostname, official)) return;
++    } catch { return; }
++    const links = source.evidence.match(/https?:\/\/[^\s<>"，。]+/gi) || [];
++    const profiles = new Set(links.map(value => personalLinkedInUrl(value.replace(/[).,;]+$/, ""))).filter(Boolean));
++    if (profiles.size !== 1 || !profiles.has(profile)) return;
++  }
++  return { name, title: source.personTitle || "", linkedinUrl: profile };
++}
++
++function citedOfficialSite(buyer: Buyer, sources: Citation[], profileWebsite?: string) {
++  let host: string;
++  try { host = publicLink(buyer.website).hostname.replace(/^www\./, ""); } catch { return false; }
++  if (discoverySites.some(site => matchesHost(host, site.host))) return false;
++  let linkedDomain = "";
++  if (profileWebsite) {
++    try { linkedDomain = publicLink(profileWebsite).hostname.replace(/^www\./, ""); } catch { /* No usable website on the profile. */ }
++  }
++  return sources.some(source => {
++    if (!source.url || !source.evidence?.trim()) return false;
++    try {
++      return matchesHost(publicLink(source.url).hostname, host)
++        && (mentionsBuyer(`${source.title || ""} ${source.evidence}`, buyer.company)
++          || (linkedDomain === host && source.fields?.includes("business_fit") === true));
++    } catch { return false; }
++  });
++}
++
++function companyProfileUrl(url: URL) {
++  return /^(?:(?:www|[a-z]{2})\.)?linkedin\.com$/.test(url.hostname)
++    && /^\/company\/[^/]+(?:\/about)?\/?$/i.test(url.pathname);
++}
++
++function indexedCompanyResult(page: URL, source: Citation) {
++  if (!source.fields?.includes("indexed_company_profile") || !source.profileUrl) return false;
++  let query: string | null;
++  if (page.hostname === "search.yahoo.co.jp" && page.pathname === "/search") {
++    query = page.searchParams.get("p");
++  } else if ((["google.com", "www.google.com", "bing.com", "www.bing.com"].includes(page.hostname) && page.pathname === "/search")
++      || (page.hostname === "duckduckgo.com" && page.pathname === "/")) {
++    query = page.searchParams.get("q");
++  } else return false;
++  if (!query || !/(?:^|\s)site:(?:[a-z]{2}\.)?linkedin\.com\/company\/?(?=\s|$)/i.test(query)) return false;
++  try { return companyProfileUrl(publicLink(source.profileUrl)); } catch { return false; }
++}
++
++export function hasDiscoveryEvidence(scope: DiscoveryScope, sources: Citation[], buyer?: Buyer) {
++  if (scope.mode === "all") return true;
++  const platforms = buyer ? selectedBuyerPlatforms(scope) : [];
++  return sources.some(source => {
++    if (!source.url || !source.evidence?.trim()) return false;
++    let page: URL;
++    try { page = publicLink(source.url); } catch { return false; }
++    if (buyer && selectsLinkedIn(scope) && (matchesHost(page.hostname, "linkedin.com") || source.fields?.includes("indexed_company_profile"))) {
++      const profile = companyProfileUrl(page) && source.fields?.includes("company_profile");
++      return (profile || indexedCompanyResult(page, source)) && source.fields?.includes("business_fit")
++        && mentionsBuyer((source.title || "") + " " + source.evidence, buyer.company)
++        && citedOfficialSite(buyer, sources, profile ? source.profileWebsite : undefined);
++    }
++    const platform = platforms.find(domain => matchesHost(page.hostname, domain));
++    if (buyer && platform) {
++      return buyerDetail(page, platform) && source.fields?.includes("buyer_identity") === true
++        && mentionsBuyer(source.evidence, buyer.company) && citedOfficialSite(buyer, sources);
++    }
++    if (scope.sites.some(host => matchesHost(page.hostname, host))) return true;
++    return scope.links.some(value => {
++      const entry = new URL(value);
++      if (/^(?:www\.)?(?:google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})|bing\.com|duckduckgo\.com)$/.test(entry.hostname)) {
++        if (entry.hostname.replace(/^www\./, "") !== page.hostname.replace(/^www\./, "") || !page.searchParams.get("q")?.trim()) return false;
++        if (entry.pathname !== "/" && entry.pathname !== page.pathname) return false;
++        return [...entry.searchParams].every(([key, val]) => page.searchParams.getAll(key).includes(val));
++      }
++      const domain = entry.hostname.replace(/^www\./, "");
++      if (entry.pathname === "/" && !entry.search) return matchesHost(page.hostname, domain);
++      return page.hostname.replace(/^www\./, "") === domain
++        && page.pathname.replace(/\/$/, "") === entry.pathname.replace(/\/$/, "")
++        && [...entry.searchParams].every(([key, val]) => page.searchParams.getAll(key).includes(val));
++    });
++  });
++}
+--- /dev/null
++++ b/backend/src/company-directory.ts
+@@ -0,0 +1,275 @@
++import { createHash, randomUUID } from "node:crypto";
++import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
++import type { WebsiteOpportunity } from "./types.js";
++import { getFlowTaskPool } from "./auto-flow-task-store.js";
++import { contactChannelsFromText } from "./prospect-contact-enrichment.js";
++import { flowCountries } from "./acquisition-discovery.js";
++
++type Person = {
++  name: string;
++  title: string;
++  linkedin: string;
++  emails: string[];
++  phones: string[];
++};
++type Evidence = { url: string; text: string };
++export interface CompanyInput {
++  company: string;
++  website?: string;
++  country?: string;
++  region?: string;
++  business?: string;
++  source?: string;
++  people?: Person[];
++  emails?: string[];
++  phones?: string[];
++  evidence?: Evidence[];
++  summary?: string;
++  observed?: string;
++}
++export interface CompanyProfileData {
++  company: string;
++  website: string;
++  country: string;
++  region: string;
++  business: string;
++  sources: string[];
++  people: Person[];
++  emails: string[];
++  phones: string[];
++  evidence: Evidence[];
++  firstSeen: string;
++  lastSeen: string;
++}
++export type DirectoryOwner = { id: string; teamId: string };
++
++export async function ensureDirectorySchema(pool: Pool) {
++  await pool.query(`CREATE TABLE IF NOT EXISTS acquisition_company_directory (
++    id CHAR(36) PRIMARY KEY, team_id VARCHAR(64) NOT NULL, owner_id VARCHAR(64) NOT NULL,
++    domain_key VARCHAR(253) NULL, name_key CHAR(64) NOT NULL, profile JSON NOT NULL,
++    summary TEXT NOT NULL, notes TEXT NOT NULL, notes_revision INT NOT NULL DEFAULT 0,
++    UNIQUE KEY company_domain(team_id,owner_id,domain_key), KEY company_name(team_id,owner_id,name_key)
++  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
++}
++export function directoryPool() {
++  const pool = getFlowTaskPool();
++  if (!pool) throw Object.assign(new Error("公司库未连接"), { status: 503 });
++  return pool;
++}
++function clean(s: unknown) {
++  const v = typeof s === "string" ? s.trim() : "";
++  return /^(?:待维护|未知|未提供|未核实|n\/a|unknown|待确认|[-—])$/i.test(v)
++    ? ""
++    : v;
++}
++export function websiteLink(s: unknown) {
++  const v = clean(s);
++  if (!v) return "";
++  try {
++    const u = new URL(/^https?:\/\//i.test(v) ? v : "https://" + v);
++    if (
++      !u.hostname.includes(".") ||
++      u.username ||
++      u.password ||
++      /[\s]/.test(v) ||
++      (/^[a-z][\w+.-]*:/i.test(v) && !/^https?:\/\//i.test(v))
++    )
++      return "";
++    u.hash = "";
++    return u.href;
++  } catch {
++    return "";
++  }
++}
++const unique = (items: string[]) => [...new Set(items.filter(Boolean))];
++function countryKey(value: string) {
++  const v = value.toLowerCase();
++  return (
++    flowCountries.find((c) =>
++      [c.name, c.english, c.code].some((s) => s.toLowerCase() === v),
++    )?.code || v
++  );
++}
++function mergePeople(previous: Person[], incoming: Person[]) {
++  const people = previous.map((p) => ({ ...p }));
++  for (const p of incoming) {
++    const name = clean(p.name);
++    if (!name) continue;
++    const key = name.toLowerCase().replace(/\s+/g, " ");
++    const existing = people.find(
++      (i) =>
++        (i.linkedin && p.linkedin && i.linkedin === p.linkedin) ||
++        i.name.toLowerCase().replace(/\s+/g, " ") === key,
++    );
++    if (!existing) people.push({ ...p, name });
++    else {
++      existing.title = p.title || existing.title;
++      existing.linkedin = p.linkedin || existing.linkedin;
++      existing.emails = unique([...existing.emails, ...p.emails]);
++      existing.phones = unique([...existing.phones, ...p.phones]);
++    }
++  }
++  return people;
++}
++export function companyFromCandidate(c: WebsiteOpportunity): CompanyInput {
++  const contacts = c.extractedContacts || [];
++  const channels = contactChannelsFromText(c.contactInfo || "");
++  return {
++    company: c.company,
++    website: c.website,
++    country: c.country,
++    business: c.business,
++    source: c.sourceLabel || c.source,
++    observed: c.createdAt,
++    people: contacts
++      .filter((p) => p.kind === "person" && p.name !== c.company)
++      .map((p) => ({
++        name: p.name,
++        title: p.title,
++        linkedin: websiteLink(p.linkedinUrl),
++        emails: p.emails || [],
++        phones: unique([...(p.phones || []), ...(p.whatsapp || [])]),
++      })),
++    emails: unique([
++      ...channels.emails,
++      ...contacts.flatMap((p) => p.emails || []),
++    ]),
++    phones: unique([
++      ...channels.phones,
++      ...contacts.flatMap((p) => [...(p.phones || []), ...(p.whatsapp || [])]),
++    ]),
++    evidence: (c.sourceEvidence || []).map((e) => ({
++      url: e.sourceUrl || e.officialWebsite,
++      text: e.evidenceSummary,
++    })),
++  };
++}
++export function profileData(row: RowDataPacket): CompanyProfileData {
++  return typeof row.profile === "string"
++    ? JSON.parse(row.profile)
++    : row.profile;
++}
++export async function captureCompanies(
++  owner: DirectoryOwner,
++  items: CompanyInput[],
++) {
++  const pool = getFlowTaskPool();
++  if (!items.length || !pool) return;
++  const db = await pool.getConnection();
++  const lock =
++    "company:" +
++    createHash("sha256")
++      .update(JSON.stringify([owner.teamId, owner.id]))
++      .digest("hex")
++      .slice(0, 48);
++  try {
++    const [locked] = await db.query<RowDataPacket[]>(
++      "SELECT GET_LOCK(?,15) ok",
++      [lock],
++    );
++    if (!locked[0].ok) throw new Error("公司资料正在写入，请重试");
++    await db.beginTransaction();
++    await writeCompanyProfiles(db, owner, items);
++    await db.commit();
++  } catch (e) {
++    await db.rollback();
++    throw e;
++  } finally {
++    try {
++      await db.query("SELECT RELEASE_LOCK(?)", [lock]);
++    } finally {
++      db.release();
++    }
++  }
++}
++
++/** Writes company profiles in the caller's transaction while the caller serializes writes for this owner. */
++export async function writeCompanyProfiles(
++  db: PoolConnection,
++  owner: DirectoryOwner,
++  items: CompanyInput[],
++) {
++  for (const item of items) {
++    const company = clean(item.company);
++    if (!company) continue;
++    const nameKey = createHash("sha256")
++      .update(
++        company.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim(),
++      )
++      .digest("hex");
++    const suppliedWebsite = websiteLink(item.website);
++    const sharedPlatform =
++      suppliedWebsite &&
++      /(?:^|\.)(?:linkedin\.com|facebook\.com|alibaba\.com|made-in-china\.com|instagram\.com|europages\.com)$/i.test(
++        new URL(suppliedWebsite).hostname,
++      );
++    const website = sharedPlatform ? "" : suppliedWebsite;
++    const country = clean(item.country);
++    const host = website
++      ? new URL(website).hostname.replace(/^www\./i, "")
++      : null;
++    const [rows] = await db.execute<RowDataPacket[]>(
++      "SELECT id,domain_key,profile,summary FROM acquisition_company_directory WHERE team_id=? AND owner_id=? AND (domain_key=? OR name_key=?) FOR UPDATE",
++      [owner.teamId, owner.id, host, nameKey],
++    );
++    const byName = rows.filter(
++      (r) =>
++        (!host || !r.domain_key) &&
++        (!country ||
++          !profileData(r).country ||
++          countryKey(profileData(r).country) === countryKey(country)),
++    );
++    const old =
++      rows.find((r) => host && r.domain_key === host) ||
++      (byName.length === 1 ? byName[0] : undefined);
++    const before = old && profileData(old);
++    const when = item.observed || new Date().toISOString();
++    const evidence = new Map((before?.evidence || []).map((e) => [e.url, e]));
++    const incomingEvidence = [...(item.evidence || [])];
++    if (sharedPlatform)
++      incomingEvidence.push({ url: suppliedWebsite, text: "" });
++    for (const e of incomingEvidence) {
++      const url = websiteLink(e.url);
++      if (!url) continue;
++      const text = clean(e.text).slice(0, 1600);
++      if (
++        !evidence.has(url) ||
++        text.length > (evidence.get(url)?.text.length || 0)
++      )
++        evidence.set(url, { url, text });
++    }
++    const latest = (
++      value: string | undefined,
++      existing: string | undefined,
++    ) =>
++      before && when < before.lastSeen
++        ? existing || clean(value)
++        : clean(value) || existing || "";
++    const data: CompanyProfileData = {
++      company: before?.company || company,
++      website: before?.website || website,
++      country: latest(country, before?.country),
++      region: latest(item.region, before?.region),
++      business: latest(item.business, before?.business),
++      sources: unique([...(before?.sources || []), clean(item.source)]),
++      people: mergePeople(before?.people || [], item.people || []),
++      emails: unique([...(before?.emails || []), ...(item.emails || [])]),
++      phones: unique([...(before?.phones || []), ...(item.phones || [])]),
++      evidence: [...evidence.values()],
++      firstSeen: before && before.firstSeen < when ? before.firstSeen : when,
++      lastSeen: before && before.lastSeen > when ? before.lastSeen : when,
++    };
++    const summary = old?.summary || clean(item.summary).slice(0, 2000);
++    const json = JSON.stringify(data);
++    if (old) {
++      await db.execute(
++        "UPDATE acquisition_company_directory SET domain_key=COALESCE(domain_key,?),profile=?,summary=? WHERE id=?",
++        [host, json, summary, old.id],
++      );
++    } else
++      await db.execute(
++        "INSERT INTO acquisition_company_directory (id,team_id,owner_id,domain_key,name_key,profile,summary,notes) VALUES (?,?,?,?,?,?,?,'')",
++        [randomUUID(), owner.teamId, owner.id, host, nameKey, json, summary],
++      );
++  }
++}

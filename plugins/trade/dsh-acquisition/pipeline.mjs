@@ -85,7 +85,7 @@ export function project(candidates, tasks, deliveries, saved, flowDrafts = [], m
     const automated = /batch|sequence|auto.flow|outreach.plan|marketing/i.test((log.request_id || '')+' '+log.source)
     for (const row of new Set(matched)) {
       row.mailDelivery=latestDelivery(row.mailDelivery,{status,at})
-      row.mailHistory.push({kind:'mail',source:automated?'自动化':'手动',messageId:log.message_id||'',recipient:log.recipient||'',subject:log.subject||'',at,openedAt:stamp(log.geeksend_opened_at),content:log.subject||(dispatch==='failed'?'发送失败':'已发送邮件')})
+      row.mailHistory.push({kind:'mail',source:automated?'自动化':'手动',messageId:log.message_id||'',recipient:log.recipient||'',subject:log.subject||'',status,at,openedAt:stamp(log.geeksend_opened_at),content:log.subject||(dispatch==='failed'?'发送失败':'已发送邮件')})
       if(dispatch!=='sent')continue
       row.replied = latest(row.replied,stamp(log.replied_at))
       if(log.replied_at)row.mailHistory.push({kind:'reply',source:'客户',at:stamp(log.replied_at),content:'收到客户回复'+(log.subject?' · '+log.subject:'')})
@@ -232,7 +232,10 @@ export async function readPipeline(pool,owner,team) {
         const evidence=verification.get(email)
         return evidence?[[email,{status:evidence.status,checkedAt:stamp(evidence.checked_at),note:evidence.note}]]:[]
       }))
-      if(last)row.nextReminder=last.next || ''
+      if(last){
+        row.nextReminder=last.next || ''
+        row.reminderRecordedAt=last.at
+      }
       if(!row.ownerName)row.ownerName=row.poolStatus==='public'?'待领取':''
     }
   }

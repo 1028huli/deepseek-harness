@@ -6,6 +6,11 @@ import mysql from 'mysql2/promise'
 import { readPipeline, updateFollowup } from './pipeline.mjs'
 import { geeksendCredentials } from './email-verification.mjs'
 import { geeksendWebhook } from './geeksend-webhook.mjs'
+import { acquisitionDashboardRows, buildDailyDashboard, dashboardWindow, mergeDashboardCustomers, readDashboardSends } from './daily-dashboard.mjs'
+import { dashboardQuestion } from './dashboard-assistant.mjs'
+import { respondTradeAssistant } from './assistant-chat.mjs'
+import { matchWritingCustomer, withWritingReply } from './assistant-customer.mjs'
+import { marketingDrafts } from './marketing-drafts.mjs'
 
 export const inject = ['webServer']
 const prefix = '/local-acquisition'
@@ -21,6 +26,43 @@ export function apply(ctx, options={}) {
   const verificationConfigured=Boolean(geeksendCredentials(config.env,process.env))
   const pool=mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:5})
   const service=localService(home,config,pool)
+  if (config.assistantRunnerId) service.ready().catch(e=>ctx.logger.warn('Acquisition worker failed: '+(e.code || e.name)))
+  async function readDailyDashboard({window=dashboardWindow(),enterprise=[],mailboxId,recordedReplies,customerOnly=false}={}) {
+    const optional = value=>Promise.resolve(value).catch(()=>null)
+    const [profiles,sends,mailbox,humanReplies]=await Promise.all([
+      readPipeline(pool,owner,team),
+      customerOnly ? null : optional(readDashboardSends(pool,owner,team,window)),
+      customerOnly ? null : optional(ctx.get('tradeDashboardMail')?.read(owner,team,window,mailboxId)),
+      customerOnly ? null : optional(service.dashboardReplies()),
+    ])
+    const combined=mergeDashboardCustomers(profiles,enterprise)
+    return buildDailyDashboard({
+      profiles:[...profiles,...combined],sends,mailbox:mailbox && {...mailbox,recordedReplies},humanReplies,
+      verifiedAvailable:verificationConfigured || profiles.some(row=>Object.keys(row.emailVerification || {}).length>0),
+      collected:[...acquisitionDashboardRows(profiles,owner),...combined.filter(row=>row.captured)],
+    },window)
+  }
+  function readSkill(kind) { return marketingDrafts(home).getSkill(team,kind) }
+  async function findCustomer(query,mailboxId) {
+    const customer = matchWritingCustomer(await readPipeline(pool,owner,team),query)
+    const mail = ctx.get('tradeDashboardMail')
+    return withWritingReply(customer,mail?.readWritingReplies && ((addresses,at)=>mail.readWritingReplies(owner,team,mailboxId,addresses,at)))
+  }
+  ctx.effect(() => ctx.provide('tradeDashboardSource', {
+    read(sourceOwner,sourceTeam,options) {
+      if (sourceOwner!==owner || sourceTeam!==team) return null
+      return readDailyDashboard(options)
+    },
+    skill(sourceOwner,sourceTeam,kind) {
+      if (sourceOwner===owner && sourceTeam===team) return readSkill(kind)
+    },
+    findCustomer(sourceOwner,sourceTeam,query,mailboxId) {
+      if (sourceOwner===owner && sourceTeam===team) return findCustomer(query,mailboxId)
+    },
+    complete(sourceOwner,sourceTeam,messages,signal) {
+      if (sourceOwner===owner && sourceTeam===team && config.assistantRunnerId) return service.assistantChat(messages,signal)
+    },
+  }))
   ctx.effect(() => () => {service.stop();return pool.end()})
   const webhookSecret=(config.env.GEEKSEND_WEBHOOK_SECRET || process.env.GEEKSEND_WEBHOOK_SECRET || '').trim()
   if(/^[A-Za-z0-9_-]{32,128}$/.test(webhookSecret)){
@@ -47,6 +89,43 @@ export function apply(ctx, options={}) {
             ORDER BY occurred_at DESC LIMIT 100`,[team,owner,decodeURIComponent(messageId)])
           res.setHeader('Content-Type','application/json; charset=utf-8')
           res.end(JSON.stringify({events}));return
+        }
+        if (target==='/api/workbench/summary') {
+          if(req.method!=='GET') throw error(405,'请求方法无效')
+          await service.proxy(req,res,target);return
+        }
+        if (target==='/api/workbench/assistant') {
+          if(req.method!=='POST') throw error(405,'请求方法无效')
+          if(req.headers['x-acquisition-edit']!=='1' || !req.headers['content-type']?.startsWith('application/json'))
+            throw error(403,'请求格式无效')
+          let size = 0
+          const chunks = []
+          for await (const chunk of req) {
+            size += chunk.length
+            if(size>49152) throw error(413,'对话内容过长')
+            chunks.push(chunk)
+          }
+          let input
+          try { input = dashboardQuestion(JSON.parse(Buffer.concat(chunks).toString('utf8'))) }
+          catch { throw error(400,'请求格式无效') }
+          if (!input) throw error(400,'请输入 1 到 2000 字的问题')
+          const lifetime=new AbortController()
+          res.once('close',()=>lifetime.abort())
+          const knowledge=ctx.get('tradeKnowledge')
+          const result = await respondTradeAssistant(input,{
+            readSummary:readDailyDashboard,readSkill,findCustomer,
+            complete:config.assistantRunnerId && (messages=>service.assistantChat(messages,lifetime.signal).catch(()=>undefined)),
+            searchKnowledge:knowledge && (query=>knowledge.search({kind:'native',owner,team},query,{limit:4,signal:lifetime.signal})),
+          })
+          if (lifetime.signal.aborted) return
+          res.setHeader('Content-Type','application/json; charset=utf-8')
+          res.end(JSON.stringify(result));return
+        }
+        if (target==='/api/workbench/daily') {
+          if(req.method!=='GET') throw error(405,'请求方法无效')
+          const summary=await readDailyDashboard()
+          res.setHeader('Content-Type','application/json; charset=utf-8')
+          res.end(JSON.stringify(summary));return
         }
         if(api.test(target)) {
           if (!['GET','HEAD'].includes(req.method) && req.headers['x-acquisition-edit']!=='1') throw error(403,'请求无效')

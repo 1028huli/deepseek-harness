@@ -3,6 +3,10 @@ import { mountDirectory } from './panel.js'
 
 const prefix = '/local-acquisition'
 let instance
+let workbenchTarget
+export function setWorkbenchTarget(target) {
+  workbenchTarget=target
+}
 async function asset(name) {
   const reply = await fetch(prefix + '/' + name)
   if (!reply.ok) throw Error('读取插件资源失败（' + reply.status + '）')
@@ -52,12 +56,26 @@ function featureEnvironment(root) {
     if(u.origin===location.origin && (u.pathname.startsWith('/api/') || u.pathname.startsWith('/assets/'))) return prefix+u.pathname+u.search
     return u.href
   }
-  function scopedFetch(input, init={}) {
-    const request = new Request(input,init)
-    const url = route(request.url)
-    const headers = new Headers(request.headers)
-    if(new URL(url,location.href).pathname.startsWith(prefix+'/api/')) headers.set('X-Acquisition-Edit','1')
-    return window.fetch(url, { ...init, headers })
+  async function scopedFetch(input, init) {
+    const source = input instanceof Request ? input.url : input
+    const url = new URL(route(source), location.href)
+    const pluginApi = url.origin === location.origin && url.pathname.startsWith(prefix + '/api/')
+    let mapped
+    if (input instanceof Request && url.href !== input.url) {
+      const request = new Request(input, init)
+      // Chrome treats a forwarded Request.body as a streaming upload on local HTTP/1.1.
+      mapped = new Request(url, {
+        method: request.method, headers: request.headers,
+        body: request.body === null ? null : await request.arrayBuffer(),
+        credentials: request.credentials, signal: request.signal, mode: request.mode,
+        cache: request.cache, redirect: request.redirect, integrity: request.integrity,
+        referrer: request.referrer, referrerPolicy: request.referrerPolicy, keepalive: request.keepalive,
+      })
+    } else {
+      mapped = new Request(input instanceof Request ? input : url, init)
+    }
+    if (pluginApi) mapped.headers.set('X-Acquisition-Edit', '1')
+    return window.fetch(mapped)
   }
   class ScopedEvents extends EventSource { constructor(url,options){super(route(url),options)} }
   const local=scopedStorage(localStorage), session=scopedStorage(sessionStorage)
@@ -87,6 +105,13 @@ async function initialize() {
 export async function mount(element,page) {
   if(!instance) instance=initialize().catch(err=>{instance=null;throw err})
   const app=await instance
-  if(element.isConnected) {element.replaceChildren(app.node);app.open(page)}
+  if(element.isConnected) {
+    element.replaceChildren(app.node)
+    if(page==='customers') {
+      const target=workbenchTarget
+      workbenchTarget=undefined
+      app.open(page,target)
+    } else app.open(page)
+  }
   return () => {if(element.contains(app.node)) {app.onLeave();app.node.remove()}}
 }

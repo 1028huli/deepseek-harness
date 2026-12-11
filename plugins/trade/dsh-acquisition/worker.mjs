@@ -7,6 +7,9 @@ import mysql from 'mysql2/promise'
 import { geeksendClient, geeksendCredentials, startEmailVerification } from './email-verification.mjs'
 import { configureGeeksendSending } from './geeksend-sending.mjs'
 import { readMailCenterReplies } from './public-replies.mjs'
+import { readPipeline } from './pipeline.mjs'
+import { buildWorkbenchSummary } from './workbench-summary.mjs'
+import { installAssistantRunnerChannel } from './assistant-runner-channel.mjs'
 
 const runtime = fileURLToPath(new URL('./runtime/', import.meta.url))
 const require = createRequire(new URL('./runtime/backend/package.json', import.meta.url))
@@ -19,10 +22,12 @@ delete process.env.GEEKSEND_CLIENT_SECRET
 process.env.DSH_TRADE_PRIVATE_DIR = join(home, 'private')
 const key = process.env.ACQUISITION_GATE
 delete process.env.ACQUISITION_GATE
-const { app, startServer } = await import('./runtime/backend/src/server-core.ts')
-const { signToken, publicUser } = await import('./runtime/backend/src/auth.ts')
+const { app, startServer, asyncRoute } = await import('./runtime/backend/src/server-core.ts')
+const { signToken, publicUser, requireAuth } = await import('./runtime/backend/src/auth.ts')
 const { getStore } = await import('./runtime/backend/src/store.ts')
-const surface = require('express')()
+const { getLocalRunnerService } = await import('./runtime/backend/src/integrations/integration-runtime.ts')
+const express = require('express')
+const surface = express()
 surface.use((req, res, next) => {
   if (req.headers.host !== '127.0.0.1:' + config.env.PORT) return res.sendStatus(403)
   if (req.path.startsWith('/api/integrations/runner-agent/') && req.headers.authorization?.startsWith('Runner ')) return next()
@@ -33,6 +38,7 @@ surface.use((req, res, next) => {
   req.headers.authorization = 'Bearer ' + signToken(publicUser(owner))
   next()
 })
+installAssistantRunnerChannel(surface,{json:express.json,getRunnerService:getLocalRunnerService,runnerId:config.assistantRunnerId,owner:config.owner,team:config.team})
 surface.use(app)
 app.listen = surface.listen.bind(surface)
 const verificationPool = mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:4})
@@ -46,13 +52,25 @@ for (const [file, register] of Object.entries({
   prospecting:'Prospecting', 'lead-finder':'LeadFinder', organizations:'Organizations', agent:'Agent',
   'marketing':'Marketing',
 })) (await import('./runtime/backend/src/routes/' + file + '.ts'))['register' + register + 'Routes'](app)
-const { startMarketingRunner } = await import('./runtime/backend/src/routes/marketing.ts');
+const { startMarketingRunner, workbenchMarketingSignals } = await import('./runtime/backend/src/routes/marketing.ts');
+app.get('/api/workbench/summary',requireAuth,asyncRoute(async (req,res)=>{
+  const {id:owner,teamId:team}=req.user
+  const rows=await readPipeline(verificationPool,owner,team)
+  res.json(buildWorkbenchSummary(rows,owner,workbenchMarketingSignals(owner,team)))
+}))
+app.get('/api/workbench/replies',requireAuth,(req,res)=>{
+  const {id:owner,teamId:team}=req.user
+  res.json(workbenchMarketingSignals(owner,team).humanReplies)
+})
 startMarketingRunner(()=>readMailCenterReplies(verificationPool,config.team));
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err)
   res.status(err.name === 'ZodError' ? 400 : err.status || 500).json({ message: err.message, code: err.code })
 })
 let runner, retry, stopping = false
+app.on('local-runner:cancel', taskId => {
+  if (runner?.connected) runner.send({ type: 'cancel-task', taskId }, () => {})
+})
 function startRunner() {
   runner = fork(join(runtime, 'goodjob-runner/dist/cli.js'), ['start'], {
     cwd: join(home,'workspace'), execArgv: [], stdio: ['ignore','inherit','inherit','ipc'],

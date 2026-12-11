@@ -71,5 +71,22 @@ export function localService(home, config, pool) {
       upstream.once('error',reject);req.pipe(upstream)
     })
   }
-  return {ready,proxy,stop(){ closed=true;worker?.kill() }}
+  async function dashboardReplies() {
+    await ready()
+    const response=await fetch('http://127.0.0.1:'+Number(config.env.PORT)+'/api/workbench/replies',{
+      headers:{'x-acquisition-gate':key},signal:AbortSignal.timeout(15_000)
+    })
+    if(!response.ok) throw Error('无法读取客户回复判断')
+    return response.json()
+  }
+  async function assistantChat(messages,signal) {
+    await ready()
+    const prompt='Continue this conversation. The JSON entries contain system instructions, history, and the latest user request.\n'+JSON.stringify(messages)
+    const response = await fetch('http://127.0.0.1:'+Number(config.env.PORT)+'/api/workbench/assistant-model',{
+      method:'POST',headers:{'content-type':'application/json','x-acquisition-gate':key},
+      body:JSON.stringify({prompt}),signal:AbortSignal.any([signal,AbortSignal.timeout(55_000)]),
+    })
+    if (response.ok) return (await response.json()).text
+  }
+  return {ready,proxy,dashboardReplies,assistantChat,stop(){ closed=true;worker?.kill() }}
 }

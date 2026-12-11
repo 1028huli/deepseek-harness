@@ -1,0 +1,328 @@
+@import url('tiancheng-brand.css');
+
+.company-brand, .login-tools, .company-site, .login-language, .workspace-areas,
+.workspace-areas li, .area-symbol, .workspace-benefits li, #signin label, #togglePassword {
+  display: flex;
+  align-items: center;
+}
+.company-brand { gap: 10px; white-space: nowrap; }
+.company-brand img { object-fit: contain; }
+.login-only { display: none; }
+.brand-icon { width: 1.25em; height: 1.25em; fill: currentColor; flex: none; }
+
+:root:has(#content[hidden]) {
+  color-scheme: light;
+  --paper: #f8f4f3;
+  --ink: #211819;
+  --muted: #5d5455;
+  --line: #d9cdcb;
+  --accent: #a61920;
+  --serif: "Songti SC", "Noto Serif CJK SC", STSong, SimSun, serif;
+  background: var(--paper);
+}
+body:has(#content[hidden]) {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  color: var(--ink);
+  background: var(--paper) url('/trade-admin/tiancheng-port-scene.webp') center bottom / 100% 100% no-repeat;
+  font-family: "DM Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+body:has(#content[hidden])::after {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, #e7edef77 0%, #eef2f38c 36%, transparent 56%, transparent 83%, #edf0f099 100%);
+}
+body:has(#content[hidden])::before, .login-panel::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  background: url('/trade-admin/tiancheng-logo.png') center / contain no-repeat;
+}
+body:has(#content[hidden])::before {
+  z-index: -1;
+  top: 8.2%;
+  right: 0;
+  width: min(24vw, 390px);
+  aspect-ratio: 1 / 1.05;
+  opacity: .065;
+  filter: drop-shadow(-10px 10px 12px #ad20284d);
+}
+body:has(#content[hidden]) > header {
+  background: rgb(255 255 255 / 42%);
+  border-bottom: 1px solid rgb(174 146 146 / 24%);
+  position: relative;
+  z-index: 2;
+}
+body:has(#content[hidden]) .bar {
+  max-width: 1680px;
+  min-height: clamp(70px, 9svh, 98px);
+  padding: 10px 3.1% 10px 4.3%;
+  gap: clamp(24px, 3.1vw, 52px);
+  flex-wrap: nowrap;
+}
+body:has(#content[hidden]) .company-brand img { width: clamp(41px, 4.1vw, 61px); height: auto; }
+body:has(#content[hidden]) .company-brand strong { font-size: clamp(25px, 2.1vw, 33px); }
+body:has(#content[hidden]) .company-brand small { font-size: clamp(8px, .72vw, 11px); }
+body:has(#content[hidden]) .bar .account, body:has(#content[hidden]) #workspace { display: none; }
+body:has(#content[hidden]) .login-nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 3.6vw, 55px);
+  padding-inline-start: clamp(20px, 3.5vw, 52px);
+  border-inline-start: 1px solid var(--line);
+  margin-inline-end: auto;
+}
+.login-nav a, .company-site { text-decoration: none; color: var(--ink); }
+.login-nav a { padding: 4px 0; white-space: nowrap; font-size: clamp(14px, 1.12vw, 17px); font-weight: 500; }
+body:has(#content[hidden]) .login-tools { display: flex; gap: clamp(12px, 1.85vw, 28px); margin-left: auto; }
+.login-language { position: relative; gap: 6px; margin: 0; }
+.login-language select {
+  width: auto;
+  appearance: none;
+  border: 0;
+  padding: 6px 23px 6px 4px;
+  background: transparent;
+  font-size: 14px;
+  cursor: pointer;
+}
+.login-language .brand-icon:last-child { position: absolute; right: 3px; width: 13px; pointer-events: none; }
+.company-site {
+  gap: 10px;
+  padding: 8px clamp(10px, 1.45vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  white-space: nowrap;
+  font-size: 15px;
+}
+main:has(#content[hidden]) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: 1680px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 0 clamp(14px, 2.3svh, 26px);
+}
+#login { flex: 1; display: flex; flex-direction: column; }
+.login-stage {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.195fr) minmax(0, 1fr);
+  gap: clamp(28px, 4.1vw, 70px);
+  padding: 0 6.3%;
+  min-height: 0;
+}
+.login-introduction { align-self: start; padding-top: clamp(54px, 8.45svh, 100px); }
+.art-caption {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  color: #44242b;
+  font: 500 clamp(12px, 1.05vw, 16px)/1.5 "DM Sans", Arial, sans-serif;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+}
+.art-caption::before { content: ""; width: 48px; border-top: 2px solid #af1b22; }
+.login-introduction h2 {
+  margin: clamp(14px, 2.05svh, 23px) 0 8px;
+  color: #55161a;
+  width: fit-content;
+  background-image: linear-gradient(170deg, #300a0b 20%, #761923 70%, #a12b31 100%);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font: 700 clamp(56px, 5.85vw, 94px)/1.17 var(--serif);
+  letter-spacing: .035em;
+}
+.hero-description { margin: 0; color: #4a2e31; font-size: clamp(15px, 1.43vw, 22px); letter-spacing: .075em; }
+.workspace-areas, .workspace-benefits { list-style: none; padding: 0; }
+.workspace-areas { gap: 0; margin: clamp(24px, 3.6svh, 43px) 0 0; }
+.workspace-areas li { position: relative; gap: clamp(9px, 1vw, 16px); font-size: clamp(16px, 1.42vw, 22px); font-weight: 600; }
+.workspace-areas li + li { margin-left: clamp(16px, 2.4vw, 38px); padding-left: clamp(16px, 2.45vw, 38px); }
+.workspace-areas li + li::before, .workspace-benefits li + li::before {
+  content: ""; position: absolute; left: 0; top: 50%; height: 32px; transform: translateY(-50%); border-left: 1px solid #d9bfbf;
+}
+.area-symbol {
+  justify-content: center;
+  width: clamp(35px, 3.15vw, 47px);
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: #f4dcd9;
+  color: #aa1520;
+}
+.area-symbol .brand-icon { width: 58%; height: 58%; }
+.login-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  align-self: center;
+  margin: clamp(22px, 3svh, 40px) 0;
+  padding: clamp(28px, 4.2svh, 50px) clamp(28px, 3.55vw, 54px) clamp(25px, 3.25svh, 38px);
+  border: 2px solid rgb(255 255 255 / 92%);
+  border-radius: clamp(17px, 1.55vw, 24px);
+  background: rgb(255 253 253 / 78%);
+  backdrop-filter: blur(3px);
+  box-shadow: 0 22px 42px -9px rgb(84 44 49 / 25%);
+}
+.login-panel::before {
+  z-index: -1; width: 27%; aspect-ratio: 1 / 1.05; top: 4%; right: -3%; opacity: .11;
+  mask-image: linear-gradient(#000 10%, #000a 65%, transparent);
+}
+.login-panel h1 { margin: 0; font: 700 clamp(30px, 2.55vw, 41px)/1.35 var(--serif); letter-spacing: .045em; }
+.login-panel h1::after { content: ""; display: block; width: 36px; margin-top: 9px; border-top: 3px solid var(--accent); border-radius: 2px; }
+#signin { margin-top: clamp(20px, 2.8svh, 30px); }
+#signin label { gap: 10px; margin: 0 0 7px; font-size: clamp(15px, 1.17vw, 18px); font-weight: 600; }
+#signin label .brand-icon, #togglePassword .brand-icon { color: #494554; }
+#signin label[for="signin-password"] { margin-top: clamp(17px, 2.35svh, 27px); }
+#signin input {
+  height: clamp(44px, 4.65svh, 51px);
+  padding: 0 18px;
+  border: 1px solid #c9c6d4;
+  border-radius: 9px;
+  background: #f1f1fb;
+  font: 400 clamp(16px, 1.32vw, 20px)/1.35 "DM Sans", "PingFang SC", sans-serif;
+  color: #171522;
+}
+#signin input::placeholder { color: #766f7d; font-size: 15px; }
+#signin input:focus-visible { border-color: var(--accent); outline: 2px solid #ac343d33; outline-offset: 1px; }
+.password-field { position: relative; }
+#signin .password-field input { padding-right: 84px; }
+#togglePassword {
+  gap: 6px;
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+#signinError { margin: 10px 0 0; font-size: 14px; color: #9f1820; }
+.login-submit {
+  position: relative;
+  margin-top: clamp(22px, 3.85svh, 43px);
+  width: 100%;
+  min-height: clamp(46px, 5.25svh, 58px);
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(112deg, #ca3d45, #9a101b);
+  box-shadow: 0 7px 15px rgb(157 33 43 / 12%);
+  color: white;
+  font-size: clamp(19px, 1.5vw, 23px);
+  font-weight: 650;
+  letter-spacing: .045em;
+}
+.login-submit .brand-icon { position: absolute; top: 50%; right: 20px; transform: translateY(-50%); }
+.login-help { margin: clamp(17px, 2.5svh, 30px) 0 0; font-size: clamp(12px, 1vw, 15px); text-align: center; color: var(--muted); }
+.workspace-benefits {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 2.85%;
+  min-height: clamp(76px, 8.65svh, 98px);
+  border: 1px solid rgb(255 255 255 / 95%);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 53%);
+}
+.workspace-benefits li { position: relative; justify-content: center; gap: clamp(13px, 1.6vw, 25px); padding: 14px; }
+.workspace-benefits li + li::before { height: 43px; border-color: #dccdcd; }
+.workspace-benefits .brand-icon { color: #a91620; width: clamp(27px, 2.5vw, 38px); height: auto; aspect-ratio: 1; }
+.workspace-benefits strong { font-weight: 650; font-size: clamp(15px, 1.3vw, 20px); }
+.workspace-benefits p { color: var(--muted); font-size: clamp(12px, .98vw, 15px); margin: 2px 0 0; }
+@media (forced-colors: active) {
+  .login-introduction h2 { -webkit-text-fill-color: CanvasText; }
+}
+body:has(#login:not([hidden])) > .company-credit {
+  width: 93.4%;
+  max-width: 1570px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 auto;
+  padding: clamp(13px, 1.6svh, 22px) 0 clamp(17px, 2.4svh, 30px);
+  border-top: 1px solid var(--line);
+  font-size: clamp(11px, .94vw, 14px);
+  color: var(--muted);
+}
+.company-credit > span:first-child { margin-right: auto; }
+@media (min-width: 1040px) {
+  .login-panel { top: 3px; }
+  body:has(#login:not([hidden])) > .company-credit { padding-bottom: clamp(15px, 2.1svh, 27px); }
+}
+@media (hover: hover) {
+  .login-submit:hover:not(:disabled) { filter: brightness(.92); }
+  .login-nav a:hover, .company-site:hover, #togglePassword:hover { color: var(--accent); }
+}
+@media (max-width: 1100px) {
+  body:has(#content[hidden]) .bar { gap: 18px; }
+  body:has(#content[hidden]) .login-nav { gap: 17px; padding-left: 18px; }
+  .login-stage { padding-inline: 4.6%; gap: 24px; }
+  .workspace-areas li + li { padding-left: 15px; margin-left: 15px; }
+}
+@media (min-width: 901px) and (max-height: 820px) {
+  .login-introduction { padding-top: clamp(25px, 4.5svh, 40px); }
+  .login-introduction h2 { font-size: clamp(52px, 5.2vw, 76px); }
+  .workspace-areas { margin-top: 22px; }
+}
+@media (max-width: 1030px) {
+  body:has(#content[hidden]) .login-menu-button {
+    display: grid; place-items: center; order: 3; width: 42px; height: 42px; padding: 0;
+    background: transparent; border: 1px solid var(--line); border-radius: 8px;
+  }
+  body:has(#content[hidden]) .login-nav { display: none; }
+  body:has(#content[hidden]) .login-menu-button[aria-expanded="true"] + .login-nav {
+    display: grid; position: absolute; top: calc(100% - 3px); right: 3%; padding: 8px; gap: 0;
+    background: #fffcfb; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 26px #59272d20;
+  }
+  .login-nav a { min-width: 150px; padding: 10px 16px; }
+  .workspace-areas { flex-wrap: wrap; gap: 10px; }
+  .workspace-areas li + li { padding: 0; margin: 0; }
+  .workspace-areas li + li::before { display: none; }
+  body:has(#login:not([hidden])) > .company-credit { justify-content: center; gap: 10px 20px; }
+  .company-credit > span:first-child { margin: 0; }
+}
+@media (max-width: 740px) {
+  body:has(#content[hidden]) { background-size: max(100%, 485px) auto; background-position: left 65px; }
+  body:has(#content[hidden])::before { top: 70px; width: 31vw; }
+  body:has(#content[hidden]) .bar { min-height: 64px; gap: 7px; padding-inline: 4%; }
+  body:has(#content[hidden]) .company-brand { gap: 5px; }
+  body:has(#content[hidden]) .company-brand img { width: 34px; }
+  body:has(#content[hidden]) .company-brand strong { font-size: 19px; }
+  body:has(#content[hidden]) .company-brand small { font-size: 6px; }
+  body:has(#content[hidden]) .login-tools { gap: 8px; }
+  .company-site { padding: 6px 8px; font-size: 12px; gap: 3px; }
+  .login-language { gap: 0; }
+  .login-language select { padding-right: 13px; font-size: 12px; }
+  .login-language .brand-icon { width: 15px; }
+  body:has(#content[hidden]) .login-menu-button { width: 33px; height: 35px; }
+  .login-stage { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0 5%; }
+  .login-introduction { width: 100%; padding: 24px 0 0; min-height: clamp(265px, 58vw, 375px); }
+  .art-caption { font-size: 10px; gap: 10px; }
+  .art-caption::before { width: 26px; }
+  .login-introduction h2 { margin: 8px 0 5px; font-size: 42px; }
+  .hero-description { max-width: 410px; font-size: 14px; line-height: 1.5; }
+  .workspace-areas { margin-top: 14px; gap: 12px; }
+  .workspace-areas li { gap: 5px; font-size: 13px; }
+  .area-symbol { width: 25px; border-radius: 6px; }
+  .login-panel { align-self: center; width: min(100%, 480px); margin: 0 0 18px; padding: 22px; background-color: rgb(255 253 253 / 93%); }
+  .login-panel h1 { font-size: 28px; }
+  .login-panel h1::after { margin-top: 5px; }
+  #signin { margin-top: 18px; }
+  #signin label[for="signin-password"] { margin-top: 14px; }
+  .login-submit { margin-top: 18px; border-radius: 9px; }
+  .login-help { margin-top: 14px; }
+  .workspace-benefits { grid-template-columns: 1fr 1fr; margin: 0 5%; background: #fffbfbad; }
+  .workspace-benefits li { justify-content: start; gap: 9px; padding: 11px 9px; }
+  .workspace-benefits li:nth-child(odd)::before { display: none; }
+  .workspace-benefits li + li::before { height: 28px; }
+  .workspace-benefits strong { font-size: 14px; }
+  .workspace-benefits p { font-size: 11px; }
+  .workspace-benefits .brand-icon { width: 23px; }
+  .company-credit { text-align: center; }
+}
+@media (max-width: 365px) {
+  .company-site { position: relative; min-width: 32px; min-height: 35px; justify-content: center; }
+  .company-site span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

@@ -1,0 +1,97 @@
+@import url('tiancheng-brand.css');
+
+.trade-sidebar-brand-mark {
+  display: block;
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+:where([data-windows-titlebar]) .trade-sidebar-brand-mark {
+  width: 38px;
+  height: 38px;
+}
+[data-sidebar-toggle] .trade-sidebar-brand-mark {
+  width: 24px;
+  height: 24px;
+}
+.trade-sidebar-brand-name {
+  --trade-brand-title-size: 22px;
+  --trade-brand-subtitle-gap: 2px;
+  display: block;
+  white-space: nowrap;
+}
+
+.trade-account-launcher {
+  flex: 1;
+  min-width: 0;
+}
+.trade-account-anchor {
+  width: 100%;
+}
+.trade-account-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  background: transparent;
+  cursor: pointer;
+}
+.trade-account-trigger[data-collapsed='true'] {
+  width: 36px;
+  height: 36px;
+  justify-content: center;
+  padding: 0;
+}
+.trade-account-trigger:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.trade-account-trigger:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.trade-account-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-skeleton);
+  color: var(--dsw-alias-label-primary);
+}
+.trade-account-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.trade-account-form {
+  display: grid;
+  gap: 14px;
+}
+.trade-account-form > button {
+  justify-self: end;
+}
+.trade-account-field {
+  display: grid;
+  gap: 5px;
+}
+.trade-account-error {
+  color: var(--dsw-alias-status-error-text, #b7352b);
+}
+.trade-account-settings {
+  padding-block: 10px;
+  max-width: 440px;
+}
+
+.trade-account-menu-inset {
+  display: block;
+  width: 14px;
+  height: 14px;
+}

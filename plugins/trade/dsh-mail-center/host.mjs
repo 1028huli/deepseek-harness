@@ -3,6 +3,7 @@ import { readFileSync, createReadStream, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, extname } from 'node:path'
 import {createRequire} from 'node:module'
+import { readDashboardMailbox, readDashboardMessage, readWritingReplies } from './dashboard-mail.mjs'
 const mysql=createRequire(new URL('./runtime/package.json',import.meta.url))('mysql2/promise')
 
 
@@ -19,6 +20,24 @@ export function apply(ctx) {
   const {owner,team}=config
   const pool=mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:5})
   const service=localService(home,config,pool)
+  ctx.effect(() => ctx.provide('tradeDashboardMail', {
+    read(requestedOwner,requestedTeam,window,mailboxId) {
+      if (requestedOwner!==owner || requestedTeam!==team) return null
+      return readDashboardMailbox(pool,owner,team,window,mailboxId)
+    },
+    readMessage(requestedOwner,requestedTeam,mailboxId,id) {
+      if (requestedOwner!==owner || requestedTeam!==team) return null
+      return readDashboardMessage(pool,owner,team,mailboxId,id)
+    },
+    readWritingReplies(requestedOwner,requestedTeam,mailboxId,addresses,repliedAt) {
+      if (requestedOwner!==owner || requestedTeam!==team) return []
+      return readWritingReplies(pool,owner,team,mailboxId,addresses,repliedAt)
+    },
+    sendReply(requestedOwner,requestedTeam,payload) {
+      if (requestedOwner!==owner || requestedTeam!==team) throw error(403,'邮箱无访问权限')
+      return service.sendDashboardReply(payload)
+    },
+  }))
   service.ready().catch(e=>ctx.logger.warn('邮件服务暂不可用：'+e.message))
   ctx.effect(() => () => {service.stop();return pool.end()})
   ctx.effect(() => ctx.webServer.register({

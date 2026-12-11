@@ -16,6 +16,8 @@ docs/persistence-changes/historical-formats/*.schema.json linguist-generated=tru
 
 # Unified patch blank context lines require their leading space.
 patches/*.patch whitespace=-blank-at-eol
+plugins/trade/dsh-acquisition/admin/runtime.patch whitespace=-blank-at-eol,-space-before-tab
+plugins/trade/dsh-mail-center/dashboard-navigation.patch whitespace=-blank-at-eol
 
 # Review layers of the forge changes view (dsh-review-layer), for this repository's own conventions:
 # plugin locale dictionaries and the session snapshot tree hide with test files, generated bilingual

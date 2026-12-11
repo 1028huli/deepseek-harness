@@ -1,4 +1,4 @@
-"""Install the two local trade plugins and initialize an isolated MySQL instance."""
+"""Install the trade workspace plugins and initialize an isolated MySQL instance."""
 import argparse
 import contextlib
 import fcntl
@@ -17,6 +17,8 @@ HOME = Path(os.environ.get('DSH_HOME', Path.home() / '.dsh')).expanduser().resol
 ACQ = HOME / 'acquisition' / 'service'
 MAIL = HOME / 'mail-center' / 'service'
 STATE = HOME / 'trade-install'
+ADMIN = HOME / 'trade-admin'
+ADMIN_PLUGIN = ROOT / 'dsh-acquisition' / 'admin'
 KEYS = """JWT_SECRET PLATFORM_MFA_ENCRYPTION_KEY PROVIDER_CREDENTIAL_KEY GOODJOB_WEBSITE_LEADS_SECRET
 AGENT_JOB_ENCRYPTION_KEY TRADE_OBSERVATION_CURSOR_SECRET MARKET_OPPORTUNITY_CURSOR_SECRET
 PROSPECT_RUN_IDEMPOTENCY_SECRET PROSPECT_RUN_CURSOR_SECRET PROSPECT_EXECUTION_CLAIM_SECRET
@@ -43,6 +45,13 @@ def sql(statement, capture=False):
     return subprocess.run(['mysql', '--defaults-extra-file=' + str(STATE / 'admin.cnf'), '-BN'],
                           input=statement, text=True, stdout=subprocess.PIPE if capture else None,
                           check=True).stdout
+
+
+def create_database(name, password):
+    login = 'trade_' + name
+    sql(f"CREATE DATABASE IF NOT EXISTS {name} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n"
+        f"CREATE USER IF NOT EXISTS '{login}'@'127.0.0.1' IDENTIFIED BY '{password}';\n"
+        f"GRANT ALL ON {name}.* TO '{login}'@'127.0.0.1';")
 
 
 def initialize_database(state):
@@ -73,11 +82,8 @@ def initialize_database(state):
     if actual != datadir.resolve():
         raise RuntimeError('MySQL data directory mismatch')
     (STATE / 'initialized').touch(mode=0o600)
-    for name in ['mail_center', 'acquisition']:
-        login = 'trade_' + name
-        sql(f"CREATE DATABASE IF NOT EXISTS {name} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n"
-            f"CREATE USER IF NOT EXISTS '{login}'@'127.0.0.1' IDENTIFIED BY '{state[name]}';\n"
-            f"GRANT ALL ON {name}.* TO '{login}'@'127.0.0.1';")
+    for name in ('mail_center', 'acquisition'):
+        create_database(name, state[name])
 
 
 def configure(state):
@@ -106,7 +112,35 @@ def configure(state):
         sql(f"GRANT SELECT ({columns}) ON mail_center.{table} TO 'trade_acquisition'@'127.0.0.1'")
 
 
-def install(ports, skip_build):
+def configure_company_admin(state, state_path):
+    config = ADMIN / 'database.json'
+    configured_uri = None
+    if config.exists():
+        configured_uri = json.loads(config.read_text()).get('uri')
+        if not isinstance(configured_uri, str) or not configured_uri:
+            raise RuntimeError(f'Company administration database URI is missing in {config}.')
+
+    password = state.get('trade_admin')
+    if not password and configured_uri is None:
+        password = secrets.token_hex(32)
+        state['trade_admin'] = password
+        private_file(state_path, json.dumps(state))
+
+    local_uri = (
+        f"mysql://trade_trade_admin:{password}@127.0.0.1:{state['ports'][0]}/trade_admin"
+        if password else None
+    )
+    if configured_uri is not None and configured_uri != local_uri:
+        if not (ADMIN / 'model-key').is_file():
+            raise RuntimeError(f'Complete the existing company administration setup in {ADMIN} before installing the plugin.')
+        return
+
+    create_database('trade_admin', password)
+    subprocess.run(['node', str(ADMIN_PLUGIN / 'setup.mjs')], cwd=ROOT.parents[1], check=True,
+                   env={**os.environ, 'DSH_HOME': str(HOME), 'TRADE_ADMIN_DATABASE_URL': local_uri})
+
+
+def install(ports, skip_build, company_admin):
     path = STATE / 'instance.json'
     if path.exists():
         state = json.loads(path.read_text())
@@ -131,8 +165,15 @@ def install(ports, skip_build):
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     initialize_database(state)
     configure(state)
-    for name in PLUGINS:
-        subprocess.run(['pnpm', 'dsh', 'plugin', '--profile', 'web', 'add', str(ROOT / name)],
+    plugins = [ROOT / name for name in (*PLUGINS, 'dsh-trade-dashboard')]
+    company_directory = ROOT / 'dsh-companies'
+    if (company_directory / 'package.json').is_file():
+        plugins.insert(-1, company_directory)
+    if company_admin:
+        configure_company_admin(state, path)
+        plugins.append(ADMIN_PLUGIN)
+    for plugin in plugins:
+        subprocess.run(['pnpm', 'dsh', 'plugin', '--profile', 'web', 'add', str(plugin)],
                        cwd=ROOT.parents[1], check=True)
     print('插件已安装。回到仓库根目录运行 pnpm dsh web 启动工作台。')
 
@@ -141,6 +182,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ports', type=int, nargs=5, metavar=('MYSQL', 'ACQ', 'MAIL', 'BROWSER', 'CDP'))
     parser.add_argument('--skip-build', action='store_true', help='use plugin artifacts already built by prepare.py')
+    parser.add_argument('--company-admin', action='store_true', help='also install company accounts and the trade sign-in page')
     args = parser.parse_args()
     for command in ('node', 'npm', 'pnpm', 'mysql', 'mysqld'):
         if not shutil.which(command):
@@ -148,4 +190,4 @@ if __name__ == '__main__':
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STATE / 'install.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        install(args.ports, args.skip_build)
+        install(args.ports, args.skip_build, args.company_admin)
