@@ -1,3 +1,4 @@
+import { forwardCompanyWorkbench } from './company-workbench.mjs'
 import { localService } from './service.mjs'
 import { readFileSync, createReadStream, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -65,6 +66,15 @@ export function apply(ctx, options={}) {
     return withWritingReply(customer,mail?.readWritingReplies && ((addresses,at)=>mail.readWritingReplies(owner,team,mailboxId,addresses,at)))
   }
   ctx.effect(() => ctx.provide('tradeDashboardSource', {
+    async workbench(sourceOwner,sourceTeam,path,method,search,body,headers,signal) {
+      if (sourceOwner!==owner || sourceTeam!==team) return null
+      await service.ready()
+      if (path==='pipeline') {
+        if (method==='POST') await updateFollowup(pool,owner,team,body)
+        return Response.json({owner,team,verificationConfigured,rows:await readCustomers()})
+      }
+      return service.workbench(path+search,method,body,headers,signal)
+    },
     read(sourceOwner,sourceTeam,options) {
       if (sourceOwner!==owner || sourceTeam!==team) return null
       return readDailyDashboard(options)
@@ -100,6 +110,8 @@ export function apply(ctx, options={}) {
         const url=new URL(req.url,'http://local.invalid')
         const path=url.pathname
         const target=path.slice(prefix.length)
+        const workbenchPath=target==='/customers' ? 'pipeline' : target.startsWith('/api/') ? target.slice(5) : ''
+        if (desktop && workbenchPath && await forwardCompanyWorkbench(desktop,req.method,workbenchPath,url.search,req,res)) return
         const messageId=/^\/message-events\/([a-f0-9]{64}(?:%40|@)geeksend\.local\.invalid)$/.exec(target)?.[1]
         if (messageId && req.method==='GET') {
           await service.ready()

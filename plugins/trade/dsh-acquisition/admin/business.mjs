@@ -1,3 +1,4 @@
+import { workbenchPermission, writeWorkbenchResponse } from '../company-workbench.mjs'
 import { randomUUID } from 'node:crypto'
 import {
   express,
@@ -252,6 +253,27 @@ export function businessRoutes(pool, dashboard = () => undefined, sources = {}) 
     const {actor,permissions} = res.locals
     return {actor,permissions,access:dashboardAccess(sources.binding,actor,permissions),source:sources.acquisition?.()}
   }
+  router.use('/workbench',route(async (req,res)=>{
+    const path=req.path.slice(1)
+    const permission=workbenchPermission(req.method,path)
+    if (!permission) throw bad(404,'此操作不在企业获客接口范围内')
+    const {permissions,access,source}=dashboardFor(res)
+    const required=permission==='customer.pool.claim' ? 'public_pool' : 'tenant'
+    if (!access || !source?.workbench || !permits(permissions,permission,[required]))
+      throw bad(403,'公司账号没有此获客数据的访问权限')
+    const lifetime=new AbortController()
+    res.once('close',()=>lifetime.abort())
+    const headers={}
+    for (const name of ['accept','idempotency-key','last-event-id']) {
+      const value=req.get(name)
+      if (value) headers[name]=value
+    }
+    const url=new URL(req.url,'http://local.invalid')
+    const response=await source.workbench(access.sourceOwner,access.sourceTeam,
+      path,req.method,url.search,req.body,headers,lifetime.signal)
+    if (!response) throw bad(404,'云端获客数据未绑定')
+    await writeWorkbenchResponse(response,res,lifetime.signal)
+  }))
   router.get('/dashboard',route(async (_req,res)=>{
     if (!dashboard()) throw bad(404, '业务看板插件未启用')
     const {actor,permissions,access,source} = dashboardFor(res)

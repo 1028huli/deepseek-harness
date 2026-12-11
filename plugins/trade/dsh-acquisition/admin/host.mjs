@@ -157,6 +157,8 @@ export async function apply(ctx) {
     app.post(api + '/desktop-sync/records', express.json({ limit: '96kb' }))
     app.post(api + '/desktop-sync/inbox/import', express.json({ limit: '256kb' }))
   }
+  app.post(api + '/business/workbench/lead-finder/excel-imports', express.json({ limit: '12mb' }))
+  app.use(api + '/business/workbench', express.json({ limit: '2mb' }))
   app.use(express.json({ limit: '8kb' }))
   const cookieOptions = {
     httpOnly: true,

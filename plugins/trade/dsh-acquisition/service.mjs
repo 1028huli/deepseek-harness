@@ -72,6 +72,12 @@ export function localService(home, config, pool) {
       upstream.once('error',reject);req.pipe(upstream)
     })
   }
+  async function workbench(path,method,body,headers,signal) {
+    return fetch('http://127.0.0.1:'+Number(config.env.PORT)+'/api/'+path,{
+      method,redirect:'error',signal,body:method==='GET' ? undefined : JSON.stringify(body ?? {}),
+      headers:{...headers,'x-acquisition-gate':key,'content-type':'application/json'},
+    })
+  }
   async function dashboardReplies() {
     await ready()
     const response=await fetch('http://127.0.0.1:'+Number(config.env.PORT)+'/api/workbench/replies',{
@@ -89,5 +95,5 @@ export function localService(home, config, pool) {
     })
     if (response.ok) return (await response.json()).text
   }
-  return {ready,proxy,dashboardReplies,assistantChat,stop(){ closed=true;worker?.kill() }}
+  return {ready,proxy,workbench,dashboardReplies,assistantChat,stop(){ closed=true;worker?.kill() }}
 }

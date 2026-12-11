@@ -57,3 +57,5 @@ pnpm dsh web --host 127.0.0.1 --port 3080 --no-open
 API 客户端复用公司登录、账号设置和员工管理界面。 新浏览器打开本机 Web 地址时进入公司登录页，登录成功后建立本机浏览器会话。在 HTTPS 网关放行 [desktop-api-routes.mjs](desktop-api-routes.mjs) 声明的管理路由，并为公司业务看板放行 `GET /trade-admin/api/business/dashboard`。公司服务器沿用原有的角色权限检查。此接口范围不包含知识库。
 
 在 HTTPS 代理开放 `/trade-admin/api/desktop-sync/inbox/` 下的收件接口：`GET` 用于 `bindings`、`folders`、`messages` 和 `messages/:id`，`POST` 用于 `import` 和 `messages/:id/read`。每次 `import` 请求最多接收 256 KiB 的邮箱绑定和收件头。服务端按登录的公司和员工保存数据。
+
+侧栏的公司管理、客户管理和自动化获客使用 HTTPS 接口 `/trade-admin/api/business/workbench/`。在网关放行 GET、POST、PUT、PATCH 和 DELETE 请求。源数据访问沿用现有看板绑定，并检查操作要求的公司角色权限。登录账号必须匹配绑定的公司与员工名单。Excel 导入的 JSON 请求上限为 12 MiB。发信在客户端完成。
