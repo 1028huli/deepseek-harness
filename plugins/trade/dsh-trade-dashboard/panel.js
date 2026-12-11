@@ -41,7 +41,101 @@ async function readOwnerSummary(signal) {
   return response.json()
 }
 
-export function mount(holder, t, navigate, {readSummary = readOwnerSummary, askAssistant = askOwnerAssistant} = {}) {
+async function companyMailRequest(id, t, signal, content) {
+  const path = '/trade-admin/api/business/dashboard/mails/' + encodeURIComponent(id)
+  const sending = content !== undefined
+  const response = await fetch(sending ? path + '/reply' : path, {
+    method: sending ? 'POST' : 'GET',
+    cache: 'no-store',
+    signal,
+    ...(sending && {
+      headers: {'content-type':'application/json','x-trade-request':'1'},
+      body: JSON.stringify({content}),
+    }),
+  })
+  const result = await response.json().catch(()=>null)
+  if (!response.ok || !result) throw Error(result?.message || t(sending ? 'replyError' : 'navigationError'))
+  return result
+}
+
+function mountMailDialog(root, t, lifetime, onSent) {
+  const dialog = element('dialog',null,'dashboard-mail-dialog')
+  const title = element('h2')
+  title.id = 'dashboard-mail-title'
+  dialog.setAttribute('aria-labelledby',title.id)
+  const close = button(t('closeMail'),'button',()=>dialog.close())
+  const header = element('header',null,'mail-dialog-heading')
+  header.append(title,close)
+  const message = element('div',null,'mail-dialog-message')
+  const status = element('p',null,'mail-dialog-status')
+  status.setAttribute('role','status')
+  const composer = element('form',null,'mail-dialog-composer')
+  const label = element('label',t('replyContent'))
+  const input = element('textarea')
+  Object.assign(input,{required:true,maxLength:60000,rows:5})
+  label.append(input)
+  const submit = element('button',t('sendReply'),'button mail-dialog-send')
+  submit.type = 'submit'
+  composer.append(label,submit)
+  dialog.append(header,message,composer,status)
+  root.append(dialog)
+
+  let active
+  let sending = false
+  dialog.addEventListener('close',()=>{if (!dialog.open) active?.controller.abort()})
+  dialog.addEventListener('cancel',(event)=>{if (sending) event.preventDefault()})
+  composer.addEventListener('submit',async (event)=>{
+    event.preventDefault()
+    const content = input.value.trim()
+    if (sending || composer.hidden || !content) return
+    sending = close.disabled = submit.disabled = input.disabled = true
+    status.textContent = t('replySending')
+    try {
+      await companyMailRequest(active.id,t,active.signal,content)
+      if (lifetime.aborted) return
+      dialog.close()
+      void onSent()
+    } catch (error) {
+      if (!lifetime.aborted) status.textContent = error.message
+    } finally {
+      sending = close.disabled = submit.disabled = input.disabled = false
+    }
+  })
+
+  return async ({id,reply})=>{
+    if (lifetime.aborted || dialog.open) return
+    active?.controller.abort()
+    const controller = new AbortController()
+    const signal = AbortSignal.any([lifetime,controller.signal])
+    active = {id,controller,signal}
+    title.textContent = t('mailOriginal')
+    message.replaceChildren()
+    input.value = ''
+    composer.hidden = true
+    status.textContent = t('mailLoading')
+    dialog.showModal()
+    try {
+      const mail = await companyMailRequest(id,t,signal)
+      if (signal.aborted || !dialog.open) return
+      title.textContent = mail.subject || t('noSubject')
+      const at = new Date(mail.at)
+      const received = Number.isNaN(at.valueOf()) ? '' : at.toLocaleString(t('language'),{timeZone:'Asia/Shanghai'})
+      message.append(element('p',[mail.sender,received].filter(Boolean).join(' · '),'muted'),
+        element('pre',mail.content || t('mailNoContent'),'mail-dialog-original'))
+      composer.hidden = !reply || !mail.canReply
+      if (!composer.hidden && mail.mailboxEmail) {
+        message.append(element('p',t('replyMailbox')+' '+mail.mailboxEmail,'muted'))
+      }
+      status.textContent = reply && mail.pending && !mail.canReply ? t('replyUnavailable') : ''
+    } catch (error) {
+      if (!signal.aborted && dialog.open) status.textContent = error.message
+    }
+  }
+}
+
+export function mount(holder, t, navigate, {
+  readSummary = readOwnerSummary, askAssistant = askOwnerAssistant, companyMail = false, initialMail,
+} = {}) {
   const surface = element('div')
   const root = surface.attachShadow({mode:'open'})
   const css = element('link')
@@ -132,6 +226,14 @@ export function mount(holder, t, navigate, {readSummary = readOwnerSummary, askA
   const percent = new Intl.NumberFormat(t('language'),{style:'percent',maximumFractionDigits:1})
   let data, stamp, inflight, countryLimit=pageSize, groupLimit=pageSize, replyLimit=pageSize
   let groupingMode='byCountry', replyMode='pending', mapSelection=''
+  const openMail = companyMail && mountMailDialog(root,t,lifetime.signal,async ()=>{
+    await inflight
+    await load(true)
+    if (!lifetime.signal.aborted) {
+      actionNotice.textContent = t('replySent')
+      actionNotice.hidden = false
+    }
+  })
 
   function number(value) { return value==null ? '—' : numeric.format(value) }
 
@@ -169,7 +271,10 @@ export function mount(holder, t, navigate, {readSummary = readOwnerSummary, askA
 
   async function openTarget(target) {
     actionNotice.hidden=true
-    try { await navigate(target,lifetime.signal) }
+    try {
+      if (target.type==='mail' && openMail) await openMail(target)
+      else await navigate(target,lifetime.signal)
+    }
     catch {
       if (!lifetime.signal.aborted) {
         actionNotice.textContent=t(target.type==='mail'?'navigationError':'workspaceError')
@@ -367,6 +472,7 @@ export function mount(holder, t, navigate, {readSummary = readOwnerSummary, askA
       const pending=replyMode==='pending'
       const open=button(t(pending?'replyNow':'openMail'),'button mail-action',()=>void openTarget({type:'mail',id:mail.id,reply:pending}))
       open.setAttribute('aria-label',open.textContent+' · '+subject)
+      if (openMail) open.setAttribute('aria-haspopup','dialog')
       open.dataset.key=mail.id
       const company=element('td',null,'mail-company')
       company.append(element('span',mail.company || mail.sender),element('small',countryName(mail.country),'muted'))
@@ -456,7 +562,9 @@ export function mount(holder, t, navigate, {readSummary = readOwnerSummary, askA
       const item=element('li')
       const copy=element('div',null,'action-copy')
       copy.append(element('strong',t(row.label)),element('small',number(row.count)+' '+t(row.note),'muted'))
-      item.append(icon(row.icon),copy,button(t(row.action),'button action-button',()=>void openTarget(row.target)))
+      const control = button(t(row.action),'button action-button',()=>void openTarget(row.target))
+      if (openMail && row.target.type==='mail') control.setAttribute('aria-haspopup','dialog')
+      item.append(icon(row.icon),copy,control)
       list.append(item)
     }
     actions.body.append(list)
@@ -480,9 +588,13 @@ export function mount(holder, t, navigate, {readSummary = readOwnerSummary, askA
     restoreFocus(main,focusKey)
   }
 
-  async function load(manual=false) {
-    if (lifetime.signal.aborted || inflight || (!manual && document.hidden)) return
-    inflight=true
+  function load(manual=false) {
+    if (lifetime.signal.aborted || inflight || (!manual && document.hidden)) return inflight
+    inflight = refresh(manual).finally(()=>{inflight=undefined})
+    return inflight
+  }
+
+  async function refresh(manual) {
     reload.setAttribute('aria-busy','true')
     try {
       const summary=await readSummary(AbortSignal.any([lifetime.signal,AbortSignal.timeout(55_000)]))
@@ -504,7 +616,6 @@ export function mount(holder, t, navigate, {readSummary = readOwnerSummary, askA
         notice.hidden=false
       }
     } finally {
-      inflight=false
       reload.removeAttribute('aria-busy')
     }
   }
@@ -512,6 +623,7 @@ export function mount(holder, t, navigate, {readSummary = readOwnerSummary, askA
   const interval=setInterval(()=>void load(),refreshInterval)
   document.addEventListener('visibilitychange',()=>void load(),{signal:lifetime.signal})
   void load()
+  if (initialMail && openMail) void openTarget({type:'mail',...initialMail})
   return ()=>{
     lifetime.abort()
     clearInterval(interval)

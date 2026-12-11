@@ -220,17 +220,6 @@ footer {
 .facts a {
   color: var(--accent);
 }
-.dashboard-original {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  max-height: min(36vh, 320px);
-  overflow: auto;
-  overflow-wrap: anywhere;
-  padding: 12px;
-  white-space: pre-wrap;
-  font: inherit;
-}
 dialog {
   max-height: calc(100dvh - 24px);
   overflow: auto;

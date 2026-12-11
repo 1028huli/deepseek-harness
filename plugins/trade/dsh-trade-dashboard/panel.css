@@ -25,6 +25,49 @@ time, strong, b { font-variant-numeric: tabular-nums; }
 main { max-width: 1490px; margin: 0 auto; padding: clamp(12px, 2.5vw, 30px); }
 .icon { width: 17px; height: 17px; flex: 0 0 auto; fill: currentColor; }
 
+.dashboard-mail-dialog {
+  width: min(680px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 18px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 16px 50px rgb(23 54 46 / 18%);
+}
+.dashboard-mail-dialog::backdrop { background: rgb(17 33 27 / 40%); }
+.mail-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.mail-dialog-heading h2 { font-size: 18px; overflow-wrap: anywhere; }
+.mail-dialog-heading button { flex: none; }
+.mail-dialog-message { overflow-wrap: anywhere; }
+.mail-dialog-message p { margin-top: 8px; }
+.mail-dialog-original {
+  max-height: min(34dvh, 310px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  font: inherit;
+  white-space: pre-wrap;
+}
+.mail-dialog-composer { display: grid; gap: 10px; margin-top: 12px; }
+.mail-dialog-composer textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  resize: vertical;
+  color: inherit;
+  font: inherit;
+}
+.mail-dialog-composer .mail-dialog-send { justify-self: end; color: #fff; background: var(--accent); }
+.mail-dialog-composer .mail-dialog-send:hover { background: #135744; }
+.mail-dialog-status:not(:empty) { margin-top: 10px; color: var(--muted); }
+
 .dashboard-header {
   position: relative;
   display: flex;

@@ -622,35 +622,14 @@ async function openBusinessCustomer(id, signal) {
   } : undefined,{details})
 }
 
-async function openDashboardMail(id, reply, signal) {
-  const version = renderVersion
-  const path = 'business/dashboard/mails/' + encodeURIComponent(id)
-  const mail = await api(path,'GET',undefined,undefined,signal)
-  if (signal?.aborted || version!==renderVersion) return
-  const details = node('div',undefined,'facts')
-  details.append(
-    node('p',detailText([mail.sender,new Date(mail.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})])),
-    node('pre',mail.content || '暂无邮件正文','dashboard-original'),
-  )
-  const fields = []
-  let submit
-  if (reply && mail.canReply) {
-    details.append(node('p','发件邮箱 '+mail.mailboxEmail))
-    fields.push(field('content','回复正文','textarea',{maxLength:60000,rows:6}))
-    submit = input=>api(path+'/reply','POST',input)
-  } else if (reply && mail.pending) {
-    details.append(node('p','当前账号或邮箱无法从看板发送回复。'))
-  }
-  form(mail.subject || '邮件原文',fields,submit,{details,label:'发送回复',busy:'正在发送…'})
-}
-
 async function renderDashboard(url, version) {
   const holder = el('trade-dashboard')
   const {mount,dashboardText,askCompanyAssistant} = await import(url)
   if (version !== renderVersion) return
+  const initialMail = initialDashboardMail ? {id:initialDashboardMail,reply:query.get('reply')==='1'} : undefined
+  initialDashboardMail = null
   disposeDashboard = mount(holder,dashboardText('zh-CN'),async (target, signal)=>{
     if (target.type === 'customer') return openBusinessCustomer(target.id,signal)
-    if (target.type === 'mail') return openDashboardMail(target.id,target.reply,signal)
     if (target.type === 'customers') {
       area = 'customers'
       await reload()
@@ -660,14 +639,12 @@ async function renderDashboard(url, version) {
       await reload()
     }
   },{
+    companyMail:true,
+    initialMail,
     askAssistant:askCompanyAssistant,
     readSummary: async signal=>(await api('business/dashboard','GET',undefined,undefined,signal)).daily
   })
-  if (initialDashboardMail) {
-    const id = initialDashboardMail
-    initialDashboardMail = null
-    await openDashboardMail(id,query.get('reply')==='1')
-  } else if (initialDashboardCustomer) {
+  if (!initialMail && initialDashboardCustomer) {
     const id = initialDashboardCustomer
     initialDashboardCustomer = null
     await openBusinessCustomer(id)

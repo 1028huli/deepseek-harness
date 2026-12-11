@@ -71,13 +71,12 @@ window.__ModuleLoader__.load({
               const workspace = role === 'admin' ? '/trade-admin/company' : '/trade-admin/workspace'
               stop = mount(element,text,(target,signal)=>{
                 if (signal.aborted) return
-                const query = target.type === 'mail'
-                  ? new URLSearchParams({section:'dashboard',mail:target.id,reply:target.reply ? '1' : '0'})
-                  : target.type === 'customer'
-                    ? new URLSearchParams({section:'dashboard',customer:target.id})
-                    : new URLSearchParams({section:target.type === 'customers' ? 'customers' : 'runs'})
+                const query = target.type === 'customer'
+                  ? new URLSearchParams({section:'dashboard',customer:target.id})
+                  : new URLSearchParams({section:target.type === 'customers' ? 'customers' : 'runs'})
                 window.location.assign(workspace+'?'+query)
               },{
+                companyMail:true,
                 askAssistant:askCompanyAssistant,
                 async readSummary(signal) {
                   const response = await fetch('/trade-admin/api/business/dashboard',{cache:'no-store',signal})
