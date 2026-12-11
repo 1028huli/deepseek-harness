@@ -1,3 +1,4 @@
+import { createInboxProjection } from '../dsh-mail-center/company-inbox.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -93,6 +94,7 @@ export function createDesktopSync(settings, createPool, logError) {
     mail:createPool({uri:mail.env.DATABASE_URL,timezone:'Z',connectionLimit:1}),
   }
   const controller=new AbortController()
+  const syncInbox=createInboxProjection(settings,pools.mail,mail)
   const openSchema=readFileSync(new URL('./schema.sql',import.meta.url),'utf8').split(';')
     .find(statement=>statement.includes('CREATE TABLE IF NOT EXISTS dsh_geeksend_opens'))
   const hash=new Map()
@@ -152,6 +154,7 @@ export function createDesktopSync(settings, createPool, logError) {
       const progress=marketingRecords(rows)
       if (progress.length) await sendBatch(session,{progress})
     }
+    await syncInbox(controller.signal)
     status={ lastSyncAt:new Date().toISOString(),error:null }
   }
   function refresh() {

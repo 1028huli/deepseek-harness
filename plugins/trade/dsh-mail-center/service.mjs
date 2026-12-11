@@ -59,6 +59,14 @@ export function localService(home, config, pool) {
       upstream.once('error',reject);req.pipe(upstream)
     })
   }
+  async function json(method,path,body) {
+    await ready()
+    const reply = await fetch(`http://127.0.0.1:${Number(config.env.PORT)}`+path,{
+      method,redirect:'error',headers:{'x-acquisition-gate':key,'content-type':'application/json'},
+      body:body===undefined ? undefined : JSON.stringify(body),signal:AbortSignal.timeout(15000),
+    })
+    return {status:reply.status,data:await reply.json()}
+  }
   async function sendDashboardReply(payload) {
     await ready()
     const response = await fetch(`http://127.0.0.1:${Number(config.env.PORT)}/api/mail-center/send`, {
@@ -67,5 +75,5 @@ export function localService(home, config, pool) {
     })
     if (!response.ok || !(await response.json()).ok) throw Error('Mail worker did not confirm the reply')
   }
-  return {ready,proxy,sendDashboardReply,stop(){ closed=true;worker?.kill() }}
+  return {ready,proxy,json,sendDashboardReply,stop(){ closed=true;worker?.kill() }}
 }

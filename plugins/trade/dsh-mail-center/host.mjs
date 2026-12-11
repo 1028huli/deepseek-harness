@@ -1,3 +1,4 @@
+import { companyMailboxApi } from './company-inbox.mjs'
 import { localService } from './service.mjs'
 import { readFileSync, createReadStream, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -22,6 +23,7 @@ export function apply(ctx) {
   const {owner,team}=config
   const pool=mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:5})
   const service=localService(home,config,pool)
+  const companyInbox=desktop && companyMailboxApi(desktop,pool,config,service)
   ctx.effect(() => ctx.provide('tradeDashboardMail', {
     read(requestedOwner,requestedTeam,window,mailboxId) {
       if (requestedOwner!==owner || requestedTeam!==team) return null
@@ -55,6 +57,7 @@ export function apply(ctx) {
         const target=path.slice(prefix.length)
         if(api.test(target)) {
           if (!['GET','HEAD'].includes(req.method) && req.headers['x-acquisition-edit']!=='1') throw error(403,'请求无效')
+          if (companyInbox && await companyInbox(req,res,url,target)) return
           await service.proxy(req,res,target+url.search);return
         }
         let asset=files.get(path)

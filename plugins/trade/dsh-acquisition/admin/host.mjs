@@ -153,7 +153,10 @@ export async function apply(ctx) {
   app.post(api + '/knowledge', express.json({ limit: '7mb' }))
   app.post(api + '/knowledge/draft', express.json({ limit: '64kb' }))
   app.post(api + '/business/dashboard/mails/:id/reply', express.json({ limit: '384kb' }))
-  if (desktopSync) app.post(api + '/desktop-sync/records', express.json({ limit: '96kb' }))
+  if (desktopSync) {
+    app.post(api + '/desktop-sync/records', express.json({ limit: '96kb' }))
+    app.post(api + '/desktop-sync/inbox/import', express.json({ limit: '256kb' }))
+  }
   app.use(express.json({ limit: '8kb' }))
   const cookieOptions = {
     httpOnly: true,

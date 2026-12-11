@@ -31,7 +31,7 @@ pnpm run start:company-web
 
 Open `http://127.0.0.1:23080/` and sign in with the company account issued by your administrator. The repository's [company Web settings](setup/company-web.json) supply the API origin, port, and plugins. The first start installs repository dependencies and initializes local MySQL and stores its credentials and company sessions under `~/.dsh-trade-client`. Set `DSH_HOME` to the existing data directory if you already use a custom path. Run `pnpm run start:company-web --skip-build` to reuse existing build artifacts.
 
-The first login binds the data directory to the company account. Use a separate directory for another account. Sending, message bodies, attachments, and local statistics stay on the Mac. Send records, marketing progress, and provider open and stop signals synchronize through the company API. Open `/trade-admin/sync` to view synchronization status.
+The first login binds the data directory to the company account. Use a separate directory for another account. Sending, message bodies, attachments, and local statistics stay on the Mac. Mailbox bindings, incoming message headers, and read status are shared through the company API, along with send records, marketing progress, and provider open and stop signals. Mailbox passwords stay on each Mac. Configure the mailbox on a Mac to download its message bodies there. Open `/trade-admin/sync` to view synchronization status.
 
 ## First use
 

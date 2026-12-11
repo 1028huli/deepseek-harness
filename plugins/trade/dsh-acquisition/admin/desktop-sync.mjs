@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { express, loadIamCapabilitySnapshot, rateLimit, z } from './runtime.mjs'
 import { geeksendMessageId } from '../geeksend-sending.mjs'
+import { companyInboxRoutes, ensureCompanyInboxSchema } from './company-inbox.mjs'
 import { geeksendTaskOpenId } from '../geeksend-opens.mjs'
 
 const bad = (status, message) => Object.assign(new Error(message), { status })
@@ -46,6 +47,7 @@ function toDate(value) {
 
 /** Initialize the private server-side metadata and provider callback tables. */
 export async function ensureDesktopSyncSchema(db) {
+  await ensureCompanyInboxSchema(db)
   await db.query(`CREATE TABLE IF NOT EXISTS trade_desktop_sends (
     team_id VARCHAR(64) NOT NULL, owner_id VARCHAR(64) NOT NULL,
     origin ENUM('mail','acquisition') NOT NULL, send_id VARCHAR(128) NOT NULL,
@@ -174,6 +176,7 @@ export function desktopSyncRoutes(pool, key) {
     res.locals.desktopPermissions = snapshot
     next()
   }))
+  router.use('/inbox',companyInboxRoutes(pool))
   router.get('/session',handle(async (_req,res) => {
     const { id,teamId,name,role }=res.locals.actor
     res.json({ id,teamId,name,role, webhookPath:role==='admin' ? hookPath(key,teamId) : undefined })

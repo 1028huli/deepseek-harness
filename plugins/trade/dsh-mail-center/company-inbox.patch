@@ -1,0 +1,148 @@
+--- a/src/modules/email-return-flow.ts
++++ b/src/modules/email-return-flow.ts
+@@ -352,6 +352,7 @@
+ export type MailCenterTab = "inbox" | "lookup" | "journey" | "toolbox";
+
+ export interface MailCenterAccount {
++  localAvailable?: boolean;
+   id: string;
+   label: string;
+   email: string;
+@@ -380,6 +381,7 @@
+ }
+
+ export interface MailCenterMessage {
++  localBodyAvailable?: boolean;
+   id: string;
+   mailboxId: string;
+   mailboxEmail: string;
+--- a/src/modules/mail-center.ts
++++ b/src/modules/mail-center.ts
+@@ -169,7 +169,8 @@
+     </div>`;
+   }
+   const cards = mailCenterState.accounts.map((account, index) => {
+-    const tone = mcSyncTone(account);
++    const local = account.localAvailable !== false;
++    const tone = local ? mcSyncTone(account) : { cls: "", text: "仅云端绑定" };
+     const active = mailCenterState.activeAccountId === account.id;
+     const error = account.lastSyncStatus === "error" && account.lastSyncError
+       ? `<div class="mc-account-error">${escapeHtml(account.lastSyncError.slice(0, 160))}</div>` : "";
+@@ -194,15 +195,15 @@
+       <div class="mc-account-figs">
+         <span><b>${account.totalMessages}</b><i>邮件</i></span>
+         <span class="${account.unreadMessages ? "is-hot" : ""}"><b>${account.unreadMessages}</b><i>未读</i></span>
+-        <span><b>${account.matchedMessages}</b><i>已归属</i></span>
++        <span><b>${account.matchedMessages ?? 0}</b><i>已归属</i></span>
+       </div>
+       ${error}
+       <div class="mc-account-foot">
+         <span>${account.syncEnabled ? mcSyncIntervalLabel(account.syncIntervalMinutes) : "已暂停同步"} · ${escapeHtml(tone.text)}</span>
+-        <span class="mc-mini">
++        ${local ? `<span class="mc-mini">
+           <button type="button" data-mc-account-action="sync" data-mc-account="${escapeHtml(account.id)}" ${mailCenterState.syncing === account.id ? "disabled" : ""}>同步</button>
+           <button type="button" data-mc-account-action="check" data-mc-account="${escapeHtml(account.id)}" ${mailCenterState.syncing === account.id ? "disabled" : ""}>体检</button>
+-        </span>
++        </span>` : ""}
+       </div>
+     </article>`;
+   }).join("");
+@@ -552,7 +553,12 @@
+     detail.classList.remove("is-replying");
+   }
+   if (!message) {
+-    detail.innerHTML = `<div class="mc-detail-empty">选择左侧一封邮件查看正文<br><span style="color:#9aa9bb;font-size:11px">邮件只在本机数据库，不会外传</span></div>`;
++    detail.innerHTML = `<div class="mc-detail-empty">选择左侧一封邮件查看本机正文</div>`;
++    return;
++  }
++  if (message.localBodyAvailable === false) {
++    detail.innerHTML = `<div class="mc-detail-empty">${escapeHtml(message.subject || "(无主题)")}<br>正文和附件不在这台电脑。可以配置这个邮箱后同步，或到邮箱网页端查看。<br><button type="button" class="btn" data-mc-mark-unread>标记为未读</button></div>`;
++    bindMailCenterMarkUnread(detail, message);
+     return;
+   }
+   // 收件人超过 3 个折叠成 +N，点开展开（别让收件人列表把正文顶下去）
+@@ -633,7 +639,10 @@
+     qsa<HTMLElement>("[data-mc-hidden-to]", detail).forEach((node) => { node.hidden = false; });
+     detail.querySelector("[data-mc-expand-to]")?.remove();
+   });
+-  // 标记为未读：本机索引清已读，回列表重新亮蓝点
++  bindMailCenterMarkUnread(detail, message);
++}
++
++function bindMailCenterMarkUnread(detail: HTMLElement, message: MailCenterMessage) {
+   detail.querySelector("[data-mc-mark-unread]")?.addEventListener("click", () => {
+     void (async () => {
+       try {
+@@ -1916,11 +1925,10 @@
+     renderMailCenterMessageDetail();
+     const target = mailCenterState.messages.find((message) => message.id === id);
+     if (target && !target.readAt) {
++      await api(`/api/mail-center/messages/${encodeURIComponent(id)}/read`, { method: "POST", body: "{}" });
+       target.readAt = new Date().toISOString();
+       renderMailCenterMessageList();
+-      void api(`/api/mail-center/messages/${encodeURIComponent(id)}/read`, { method: "POST", body: "{}" })
+-        .then(() => loadMailCenterAccounts())
+-        .catch(() => undefined);
++      void loadMailCenterAccounts().catch(() => undefined);
+     }
+   } catch (error) {
+     toast(error instanceof Error ? error.message : "邮件加载失败", "error");
+@@ -1953,9 +1961,8 @@
+ }
+
+ async function runMailCenterSync(accountId: string) {
+-  const targets = accountId
+-    ? mailCenterState.accounts.filter((account) => account.id === accountId)
+-    : mailCenterState.accounts.filter((account) => account.syncEnabled);
++  const targets = mailCenterState.accounts.filter((account) => account.localAvailable !== false
++    && (accountId ? account.id === accountId : account.syncEnabled));
+   if (!targets.length) {
+     toast("还没有可同步的邮箱，先绑定一个账号", "error");
+     return;
+@@ -2827,7 +2834,7 @@
+           <span class="mc-compose-row-label">发件人</span>
+           <div class="mc-compose-row-main">
+             <select id="mcComposeMailbox">
+-              ${mailCenterState.accounts.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === account.id ? "selected" : ""}>${escapeHtml(item.label || item.email)} · ${escapeHtml(item.email)}</option>`).join("")}
++              ${mailCenterState.accounts.filter((item) => item.localAvailable !== false).map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === account.id ? "selected" : ""}>${escapeHtml(item.label || item.email)} · ${escapeHtml(item.email)}</option>`).join("")}
+             </select>
+             <label hidden>发送渠道
+               <select id="mcGeeksendChannel"><option value="smtp">SMTP</option><option value="geeksend">Geeksend</option></select>
+@@ -2956,7 +2963,7 @@
+ }
+
+ export function openMailCenterCompose(prefill: McComposePrefill = {}) {
+-  const accounts = mailCenterState.accounts;
++  const accounts = mailCenterState.accounts.filter((item) => item.localAvailable !== false);
+   if (!accounts.length) {
+     toast("还没有绑定邮箱，先绑定一个发件账号", "warn");
+     openMailCenterAccountModal();
+@@ -3022,7 +3029,7 @@
+  * 点「显示引用的原文」可展开）——这是用户明确要求的形态：回复框要和写邮件一样大。
+  */
+ function openMailCenterInlineCompose(message: MailCenterMessage, mode: McComposeMode) {
+-  const accounts = mailCenterState.accounts;
++  const accounts = mailCenterState.accounts.filter((item) => item.localAvailable !== false);
+   if (!accounts.length) {
+     toast("还没有绑定邮箱，先绑定一个发件账号", "warn");
+     openMailCenterAccountModal();
+@@ -3573,7 +3580,7 @@
+ }
+
+ function openMailCenterAccountModal(account?: MailCenterAccount) {
+-  const editing = Boolean(account);
++  const editing = Boolean(account && account.localAvailable !== false);
+   const passwordHint = editing ? "留空 = 保留原授权码" : "企业邮箱的客户端授权码 / 应用专用密码";
+   openModal(editing ? "编辑邮箱账号" : "绑定邮箱账号", `
+     <div class="form-grid">
+@@ -3641,8 +3648,8 @@
+     if (!emailInput.value.includes("@")) return;
+     hostInput.value = mcGuessSmtpHost(emailInput.value.trim());
+   });
+-  qs("#mcAccountSave")?.addEventListener("click", () => void saveMailCenterAccount(account));
+-  qs("#mcAccountTest")?.addEventListener("click", () => void testMailCenterAccountConnection(account));
++  qs("#mcAccountSave")?.addEventListener("click", () => void saveMailCenterAccount(editing ? account : undefined));
++  qs("#mcAccountTest")?.addEventListener("click", () => void testMailCenterAccountConnection(editing ? account : undefined));
+ }
+
+ interface MailProbeSide {
