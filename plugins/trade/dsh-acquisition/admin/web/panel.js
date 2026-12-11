@@ -257,13 +257,14 @@ function navigation(data) {
     else if (entry === 'staff' && data.company) area = 'members'
     else if (entry === 'runs') area = 'runs'
     else if (entry === 'customers') area = 'customers'
-    else if (entry === 'knowledge') area = 'knowledge'
+    else if (entry === 'knowledge' && !data.apiClient) area = 'knowledge'
     else area = data.dashboard ? 'dashboard' : 'customers'
   }
   menu.hidden = false
   menu.replaceChildren(
     ...Object.entries(tabs)
-      .filter(([key]) => key !== 'members' || data.company)
+      .filter(([key]) => (key !== 'members' || data.company)
+        && (!data.apiClient || !['knowledge', 'ark'].includes(key)))
       .map(([key, name]) => {
         const tab = button(name, async () => {
           if (platform) {

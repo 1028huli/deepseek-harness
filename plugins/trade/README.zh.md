@@ -19,21 +19,19 @@ pnpm dsh web
 
 打开启动时给出的本机登录链接。第一次打开会看到预览版说明。点击「继续」后，如果只想先看插件，可以点「添加 API Key」再选「稍后配置」。安装器会编译插件、初始化本机 MySQL、创建数据库账号、配对获客执行器，并把插件注册到 Web 配置。需要企业和员工账号登录、使用共享知识库时，在安装命令后加上 `--company-admin`。日常启动只需在同一仓库目录执行 `pnpm dsh web`。插件按目录注册，安装后请保留这个目录。
 
-## 企业客户端安装
+## 企业 Web 安装
 
-在 macOS 上准备好上面列出的工具后，安装企业客户端。
+在 macOS 上准备好上面列出的工具后，启动企业 Web 客户端。
 
 ```sh
 git clone --branch feature/customer-management-geeksend --single-branch https://github.com/1028huli/deepseek-harness.git
 cd deepseek-harness
-export DSH_HOME="$HOME/.dsh-trade-client"
-pnpm install --frozen-lockfile
-pnpm run build:artifacts
-python3 plugins/trade/setup/install.py --server https://47.112.218.113
-pnpm dsh web
+pnpm run start:company-web
 ```
 
-打开终端输出的本机启动链接，使用管理员开通的公司账号登录。安装器会创建本机 MySQL 账号，线上登录和同步只需要公司账号。首次登录会将本机数据目录绑定到该账号，另一个账号使用独立数据目录。打开 `/trade-admin/sync` 查看同步状态。发信、正文、附件和看板汇总留在本机，发信记录、营销进度、打开和退订等事件通过公司接口同步。
+打开 `http://127.0.0.1:23080/`，使用管理员开通的公司账号登录。API 地址、端口和插件清单由仓库的[企业 Web 配置](setup/company-web.json)提供。首次启动会安装仓库依赖并初始化本机 MySQL，数据库凭据和登录会话保存在 `~/.dsh-trade-client`。如果已经使用自定义数据目录，把 `DSH_HOME` 指向原目录即可继续使用。已有构建产物时，可运行 `pnpm run start:company-web --skip-build`。
+
+首次登录会将数据目录绑定到该公司账号，另一个账号使用独立数据目录。发信、正文、附件和本机统计保存在 Mac 上。发信记录、营销进度、打开和退订等事件通过公司接口同步。打开 `/trade-admin/sync` 查看同步状态。
 
 ## 第一次打开侧边栏
 
@@ -61,4 +59,4 @@ pnpm dsh web --host 127.0.0.1 --port 23080
 
 ## 源码与许可
 
-宿主和侧边栏入口位于 [邮件中心](dsh-mail-center/) 和 [自动化获客](dsh-acquisition/)。两个插件直接挂载在 Harness 中。业务前后端和执行器来自 [GoodJob](https://github.com/huangguojia/GoodJob/tree/23b744551c52625e1dbc9e71b782f94de8c199eb)，已随此仓库提供。安装器将 `runtime-source.tar.gz` 的公共源码和各插件专属源码解包到相应的 `runtime/` 目录，可以在那里阅读、修改和重新构建。使用条款和第三方署名见[许可证目录](licenses/)。
+宿主和侧边栏入口位于 [邮件中心](dsh-mail-center/) 和 [自动化获客](dsh-acquisition/)。两个插件直接挂载在 Harness 中。业务前后端和执行器来自 [GoodJob](https://github.com/huangguojia/GoodJob/tree/23b744551c52625e1dbc9e71b782f94de8c199eb)，已随此仓库提供。安装器对 `runtime-source.tar.gz` 中的源码应用仓库补丁，并将结果保存在各插件的 `runtime/` 目录。源码包或补丁变更时，安装器会打印旧运行时的备份路径。使用条款和第三方署名见[许可证目录](licenses/)。

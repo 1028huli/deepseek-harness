@@ -11,48 +11,59 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGINS = ('dsh-mail-center', 'dsh-acquisition')
 
 
-def apply_runtime_patch(runtime, patch):
-    command = ['patch', '--batch', '--fuzz=0', '-p1', '-i', str(patch)]
-    forward = subprocess.run([*command, '--forward', '--dry-run'], cwd=runtime, capture_output=True)
-    if forward.returncode == 0:
-        subprocess.run([*command, '--forward'], cwd=runtime, check=True)
-        return
-    reverse = subprocess.run([*command, '--reverse', '--dry-run'], cwd=runtime, capture_output=True)
-    if reverse.returncode != 0:
-        raise RuntimeError(f'{patch.name} does not match {runtime}:\n{forward.stdout.decode(errors="replace")}')
+def materialize_runtime(plugin, archive, archive_digest):
+    """Apply patches to pristine sources and preserve replaced runtime directories."""
+    runtime = plugin / 'runtime'
+    marker = runtime / '.source-version'
+    patches = [path for path in (ROOT / 'setup' / 'managed-mysql.patch', plugin / 'runtime.patch',
+                                 plugin / 'admin' / 'runtime.patch') if path.is_file()]
+    digest = hashlib.sha256(archive_digest)
+    for patch in patches:
+        digest.update(hashlib.sha256(patch.read_bytes()).digest())
+    version = digest.hexdigest()
+    if marker.is_file() and marker.read_text() == version:
+        return runtime
+
+    with tempfile.TemporaryDirectory(prefix='.runtime-staging-', dir=plugin) as temp:
+        staging = Path(temp) / 'runtime'
+        with tarfile.open(archive, 'r:gz') as tar:
+            for member in tar:
+                prefix, _, relative = member.name.partition('/')
+                if prefix not in ('common', plugin.name):
+                    continue
+                path = Path(relative)
+                if not member.isfile() or path.is_absolute() or '..' in path.parts:
+                    raise ValueError(f'Invalid source path: {member.name}')
+                target = staging / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open('xb') as file:
+                    shutil.copyfileobj(tar.extractfile(member), file)
+        for patch in patches:
+            subprocess.run(['patch', '--batch', '--fuzz=0', '-p1', '--forward', '-i', str(patch)],
+                           cwd=staging, check=True)
+        (staging / marker.name).write_text(version)
+        backup = None
+        if runtime.exists():
+            backup = Path(tempfile.mkdtemp(prefix='.runtime-previous-', dir=plugin)) / 'runtime'
+            runtime.rename(backup)
+        try:
+            staging.rename(runtime)
+        except OSError:
+            if backup:
+                backup.rename(runtime)
+            raise
+        if backup:
+            print(f'Previous plugin runtime saved at {backup}', flush=True)
+    return runtime
 
 
 def prepare():
     os.environ.setdefault('PUPPETEER_SKIP_DOWNLOAD', 'true')
     archive = ROOT / 'runtime-source.tar.gz'
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    digest = hashlib.sha256(archive.read_bytes()).digest()
     for name in PLUGINS:
         plugin = ROOT / name
-        runtime = plugin / 'runtime'
-        marker = runtime / '.source-version'
-        if not runtime.exists():
-            with tempfile.TemporaryDirectory(dir=plugin) as temp:
-                staging = Path(temp) / 'runtime'
-                with tarfile.open(archive, 'r:gz') as tar:
-                    for member in tar:
-                        prefix, _, relative = member.name.partition('/')
-                        if prefix not in ('common', name):
-                            continue
-                        path = Path(relative)
-                        if not member.isfile() or path.is_absolute() or '..' in path.parts:
-                            raise ValueError(f'Invalid source path: {member.name}')
-                        target = staging / path
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        with target.open('xb') as file:
-                            shutil.copyfileobj(tar.extractfile(member), file)
-                (staging / marker.name).write_text(digest)
-                staging.rename(runtime)
-        if not marker.is_file() or marker.read_text() != digest:
-            raise RuntimeError(f'Back up and move {runtime} before extracting the updated sources.')
-        for patch in (ROOT / 'setup' / 'managed-mysql.patch', plugin / 'runtime.patch',
-                      plugin / 'admin' / 'runtime.patch'):
-            if patch.is_file():
-                apply_runtime_patch(runtime, patch)
+        runtime = materialize_runtime(plugin, archive, digest)
         # Tracked plugin-specific overrides survive runtime regeneration and take
         # precedence over the shared source archive for owned plugin features.
         overrides = plugin / 'backend'

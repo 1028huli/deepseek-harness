@@ -10,12 +10,16 @@ function readJson(path) {
   }
 }
 
-/** Read the desktop server origin from the local profile. Legacy installations have no desktop profile. */
+/** Read the company API settings supplied by the launcher or a desktop installation.
+ * @param home Harness data directory for this installation.
+ * @returns Validated settings, or null when no company client is configured.
+ */
 export function desktopSettings(home) {
-  const config=readJson(join(home,'trade-admin','desktop.json'))
+  const origin=process.env.DSH_TRADE_COMPANY_API_ORIGIN
+  const config=origin===undefined ? readJson(join(home,'trade-admin','desktop.json')) : {server:origin}
   if (!config) return null
-  const url=new URL(config.server)
-  if (url.protocol !== 'https:' || url.href !== url.origin+'/' || url.username || url.password) {
+  const url=URL.parse(config.server)
+  if (!url || url.protocol !== 'https:' || url.href !== url.origin+'/' || url.username || url.password) {
     throw Error('Desktop server must be an HTTPS origin')
   }
   const syncIntervalSeconds=config.syncIntervalSeconds ?? 30
@@ -49,17 +53,23 @@ export function bindDesktop(home, actor) {
   return existing?.id===identity.id && existing.teamId===identity.teamId
 }
 
-/** Request an existing company API route using the server-issued session. */
-export async function desktopApi(settings, path, { token, body, signal }={}) {
-  const response=await fetch(settings.server+'/trade-admin/api/'+path,{
-    method:body===undefined?'GET':'POST',redirect:'error',
+/** Request a company API response without exposing the remote session to the browser. */
+export function desktopApiResponse(settings, path, { token, body, signal, method, modelOwner }={}) {
+  return fetch(settings.server+'/trade-admin/api/'+path,{
+    method:method ?? (body===undefined?'GET':'POST'),redirect:'error',
     headers:{
       ...(body===undefined ? {} : {'content-type':'application/json','x-trade-request':'1'}),
       ...(token ? {cookie:'trade_admin_session='+token} : {}),
+      ...(modelOwner ? {'x-trade-model-owner':modelOwner} : {}),
     },
     body:body===undefined?undefined:JSON.stringify(body),
     signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
   })
+}
+
+/** Request a JSON company API response and retain any rotated session cookie. */
+export async function desktopApi(settings, path, options) {
+  const response=await desktopApiResponse(settings,path,options)
   const json=response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
   if (!response.ok || !json) throw Object.assign(Error(json?.message || '公司服务器暂时无法完成请求'),{status:response.ok?502:response.status})
   return {json,cookies:response.headers.getSetCookie()}

@@ -1,32 +1,13 @@
-import { arkKeyRoutes } from './ark-keys.mjs'
-import { arkRelay } from './ark-relay.mjs'
-import { connectArkSkills } from './install-ark-skills.mjs'
-import { TradeNativeModels, provider as nativeProvider } from './native-models.mjs'
-import { completeAssistantChat, modelRoutes } from './models.mjs'
-import { businessRoutes } from './business.mjs'
-import { loadDashboardBinding } from './dashboard-source.mjs'
-import { ensureKnowledgeSchema, workspaceKnowledge } from './knowledge.mjs'
-import { desktopHookRoutes, desktopSyncRoutes, ensureDesktopSyncSchema } from './desktop-sync.mjs'
 import { applyDesktopClient } from './desktop-client.mjs'
-import { existsSync, readFileSync } from 'node:fs'
+import { desktopSettings } from '../desktop-settings.mjs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createHash, randomBytes } from 'node:crypto'
-import {
-  activeTradeAccount,
-  createPool,
-  express,
-  rateLimit,
-  z,
-  verifyPassword,
-  hashPassword,
-  createIamManagementService,
-  loadIamCapabilitySnapshot,
-  createPlatformOperationsService,
-} from './runtime.mjs'
+import { createPool, express, rateLimit, z } from './http-dependencies.mjs'
 
-export const inject = ['webServer', 'llm', 'shellEnv']
+export const inject = ['webServer', 'llm', 'shellEnv', 'connection', 'connection.authentication']
 const base = '/trade-admin'
 const loginPage = base + '/login'
 const ownerLoginPage = loginPage + '?workspace=owner'
@@ -64,9 +45,23 @@ const publicDir = fileURLToPath(new URL('./web/', import.meta.url))
 /** Serves company administration under a separate login from the local DSH owner. */
 export async function apply(ctx) {
   const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
-  if (existsSync(join(dshHome, 'trade-admin', 'desktop.json'))) {
-    return applyDesktopClient(ctx, dshHome, publicDir)
+  const desktop = desktopSettings(dshHome)
+  if (desktop) {
+    return applyDesktopClient(ctx, dshHome, desktop)
   }
+  const [
+    { arkKeyRoutes }, { arkRelay }, { connectArkSkills },
+    { TradeNativeModels, provider: nativeProvider }, { completeAssistantChat, modelRoutes },
+    { businessRoutes }, { loadDashboardBinding }, { ensureKnowledgeSchema, workspaceKnowledge },
+    { desktopHookRoutes, desktopSyncRoutes, ensureDesktopSyncSchema },
+    { activeTradeAccount, verifyPassword, hashPassword, createIamManagementService,
+      loadIamCapabilitySnapshot, createPlatformOperationsService },
+  ] = await Promise.all([
+    import('./ark-keys.mjs'), import('./ark-relay.mjs'), import('./install-ark-skills.mjs'),
+    import('./native-models.mjs'), import('./models.mjs'), import('./business.mjs'),
+    import('./dashboard-source.mjs'), import('./knowledge.mjs'), import('./desktop-sync.mjs'),
+    import('./runtime.mjs'),
+  ])
   const refreshArkSkills = () => connectArkSkills(dshHome).catch(error => {
     ctx.logger.warn('火山技能接入失败：' + error.message)
   })

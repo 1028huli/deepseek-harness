@@ -14,27 +14,9 @@ from urllib.parse import urlsplit
 
 from prepare import prepare, ROOT, PLUGINS
 
-HOME = Path(os.environ.get('DSH_HOME', Path.home() / '.dsh')).expanduser().resolve()
-ACQ = HOME / 'acquisition' / 'service'
-MAIL = HOME / 'mail-center' / 'service'
-STATE = HOME / 'trade-install'
-ADMIN = HOME / 'trade-admin'
 ADMIN_PLUGIN = ROOT / 'dsh-acquisition' / 'admin'
-DESKTOP_PLUGIN = ROOT / 'dsh-acquisition' / 'desktop'
-KEYS = """JWT_SECRET PLATFORM_MFA_ENCRYPTION_KEY PROVIDER_CREDENTIAL_KEY GOODJOB_WEBSITE_LEADS_SECRET
-AGENT_JOB_ENCRYPTION_KEY TRADE_OBSERVATION_CURSOR_SECRET MARKET_OPPORTUNITY_CURSOR_SECRET
-PROSPECT_RUN_IDEMPOTENCY_SECRET PROSPECT_RUN_CURSOR_SECRET PROSPECT_EXECUTION_CLAIM_SECRET
-INTEGRATION_CREDENTIAL_KEY ORGANIZATION_IDENTITY_MASTER_SECRET PROSPECT_SOURCE_RAW_ENVELOPE_SECRET
-PROSPECT_COVERAGE_MASTER_SECRET EMAIL_TRACKING_SECRET""".split()
-GRANTS = {
-    'customers': 'acquisition_contacts_json,email,id,owner_id,team_id',
-    'leads': 'email,id,owner_id,team_id',
-    'mail_center_messages': 'direction,folder_kind,from_address,in_reply_to,message_id,owner_id,sent_at,snippet,subject,team_id',
-    'outbound_email_logs': 'bounced_at,dispatch_status,entity_id,entity_type,message_id,open_count,owner_id,recipient,replied_at,request_id,sent_at,source,subject,team_id',
-    'prospect_outreach_batches': 'batch_status,items_json,owner_id,team_id',
-    'prospect_outreach_plans': 'items_json,owner_id,plan_status,target_json,team_id',
-    'website_opportunities': 'contact_info,extracted_contacts_json,id,owner_id,team_id',
-}
+DATABASE_SETUP = json.loads((ROOT / 'setup' / 'database-setup.json').read_text(encoding='utf-8'))
+KEYS, GRANTS = DATABASE_SETUP['keys'], DATABASE_SETUP['grants']
 
 
 def private_file(path, text):
@@ -88,12 +70,16 @@ def initialize_database(state):
         create_database(name, state[name])
 
 
-def configure(state):
+def configure(state, require_local_database=False):
     db_port, acq_port, mail_port, browser_port, debug_port = state['ports']
     for kind, directory, db, port in [('mail-center', MAIL, 'mail_center', mail_port),
                                        ('acquisition', ACQ, 'acquisition', acq_port)]:
         runtime = ROOT / ('dsh-' + kind) / 'runtime'
         config = directory / 'config.json'
+        if require_local_database and config.is_file():
+            uri = urlsplit(json.loads(config.read_text(encoding='utf-8'))['env']['DATABASE_URL'])
+            if (uri.scheme, uri.hostname, uri.port, uri.path) != ('mysql', '127.0.0.1', db_port, f'/{db}'):
+                raise RuntimeError(f'{config} must point to this installation’s local MySQL database.')
         if not config.exists():
             env = {key: secrets.token_hex(32) for key in KEYS}
             address = f'http://127.0.0.1:{port}'
@@ -142,7 +128,41 @@ def configure_company_admin(state, state_path):
                    env={**os.environ, 'DSH_HOME': str(HOME), 'TRADE_ADMIN_DATABASE_URL': local_uri})
 
 
-def install(ports, skip_build, company_admin, server):
+def profile_manifest():
+    path = HOME / 'profiles' / 'web' / 'package.json'
+    return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+
+
+def profile_plugins(command, *packages):
+    subprocess.run(['pnpm', 'dsh', 'plugin', '--profile', 'web', command, *packages],
+                   cwd=ROOT.parents[1], check=True)
+
+
+def install_company_plugins(plugin_paths):
+    """Reconcile the checked-in plugin list against the local Web profile."""
+    manifest = profile_manifest()
+    dependencies = manifest.get('dependencies', {})
+    active = manifest.get('dsh', {}).get('profile', {}).get('bundles', [])
+    profile = HOME / 'profiles' / 'web'
+    pending = []
+    remove = ['dsh-trade-desktop'] if 'dsh-trade-desktop' in dependencies else []
+    for relative in plugin_paths:
+        plugin = ROOT / relative
+        name = json.loads((plugin / 'package.json').read_text(encoding='utf-8'))['name']
+        if name in dependencies and name not in active:
+            remove.append(name)
+        linked = profile / 'node_modules' / name
+        if name not in active or linked.resolve() != plugin:
+            pending.append(str(plugin))
+    if remove:
+        profile_plugins('remove', *remove)
+    if pending:
+        profile_plugins('add', *pending)
+
+
+def install(ports, skip_build, company_admin, server, company_web):
+    if (server or company_web) and (ADMIN / 'database.json').exists():
+        raise RuntimeError('Use a separate DSH_HOME for the company client profile.')
     path = STATE / 'instance.json'
     if path.exists():
         state = json.loads(path.read_text())
@@ -163,10 +183,19 @@ def install(ports, skip_build, company_admin, server):
         private_file(path, json.dumps(state))
     if not skip_build:
         prepare()
+        if company_web:
+            for relative in company_web['plugins']:
+                plugin = ROOT / relative
+                if relative not in PLUGINS and (plugin / 'package-lock.json').is_file():
+                    subprocess.run(['npm', 'ci', '--no-audit', '--no-fund'], cwd=plugin, check=True)
     for directory in (ACQ, MAIL):
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     initialize_database(state)
-    configure(state)
+    configure(state, require_local_database=bool(company_web))
+    if company_web:
+        ADMIN.mkdir(mode=0o700, parents=True, exist_ok=True)
+        install_company_plugins(company_web['plugins'])
+        return
     plugins = [ROOT / name for name in (*PLUGINS, 'dsh-trade-dashboard')]
     company_directory = ROOT / 'dsh-companies'
     if (company_directory / 'package.json').is_file():
@@ -175,14 +204,13 @@ def install(ports, skip_build, company_admin, server):
         configure_company_admin(state, path)
         plugins.append(ADMIN_PLUGIN)
     if server:
-        if (ADMIN / 'database.json').exists():
-            raise RuntimeError('Use a separate DSH_HOME for the company desktop profile.')
         ADMIN.mkdir(mode=0o700, parents=True, exist_ok=True)
         private_file(ADMIN / 'desktop.json', json.dumps({'server': server}) + '\n')
-        plugins.append(DESKTOP_PLUGIN)
+        if 'dsh-trade-desktop' in profile_manifest().get('dependencies', {}):
+            profile_plugins('remove', 'dsh-trade-desktop')
+        plugins.append(ADMIN_PLUGIN)
     for plugin in plugins:
-        subprocess.run(['pnpm', 'dsh', 'plugin', '--profile', 'web', 'add', str(plugin)],
-                       cwd=ROOT.parents[1], check=True)
+        profile_plugins('add', str(plugin))
     print('插件已安装。回到仓库根目录运行 pnpm dsh web 启动工作台。')
 
 
@@ -193,16 +221,46 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--company-admin', action='store_true', help='also install the company administration host')
     mode.add_argument('--server', help='install the company desktop client with this HTTPS server origin')
+    mode.add_argument('--company-web', action='store_true', help='install and launch the repository company Web profile')
     args = parser.parse_args()
-    if args.server:
-        address = urlsplit(args.server)
+    company_web = None
+    if args.company_web:
+        company_web = json.loads((ROOT / 'setup' / 'company-web.json').read_text(encoding='utf-8'))
+        with socket.socket() as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                listener.bind(('127.0.0.1', company_web['port']))
+            except OSError as error:
+                parser.error(f"Cannot start company Web on 127.0.0.1:{company_web['port']}: {error.strerror}")
+    server = company_web['server'] if company_web else args.server
+    if server:
+        address = urlsplit(server)
         if (address.scheme != 'https' or not address.hostname or address.username or address.password
                 or address.path not in ('', '/') or address.query or address.fragment):
-            parser.error('--server must be an HTTPS origin')
+            parser.error('The company server must be an HTTPS origin')
     for command in ('node', 'npm', 'pnpm', 'mysql', 'mysqld'):
         if not shutil.which(command):
             parser.error('Missing executable: ' + command)
+    default_home = '.dsh-trade-client' if company_web else '.dsh'
+    HOME = Path(os.environ.get('DSH_HOME', Path.home() / default_home)).expanduser().resolve()
+    ACQ = HOME / 'acquisition' / 'service'
+    MAIL = HOME / 'mail-center' / 'service'
+    STATE = HOME / 'trade-install'
+    ADMIN = HOME / 'trade-admin'
+    os.environ['DSH_HOME'] = str(HOME)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (STATE / 'install.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        install(args.ports, args.skip_build, args.company_admin, args.server)
+        if company_web and not args.skip_build:
+            repo = ROOT.parents[1]
+            if not (repo / 'node_modules' / '.bin' / 'tsx').is_file():
+                subprocess.run(['pnpm', 'install', '--frozen-lockfile'], cwd=repo, check=True)
+            subprocess.run(['pnpm', 'run', 'build:artifacts'], cwd=repo, check=True)
+        install(args.ports, args.skip_build, args.company_admin, args.server, company_web)
+    if company_web:
+        os.chdir(ROOT.parents[1])
+        os.environ['DSH_TRADE_COMPANY_API'] = '1'
+        os.environ['DSH_TRADE_COMPANY_API_ORIGIN'] = server
+        print(f"公司登录页：http://127.0.0.1:{company_web['port']}/", flush=True)
+        os.execvp('pnpm', ['pnpm', 'run', 'start:web', '--host', '127.0.0.1',
+                           '--port', str(company_web['port']), '--no-open'])

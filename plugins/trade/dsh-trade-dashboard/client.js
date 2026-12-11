@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
       inject:['locale','slots','layout'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(key,{zh,en}))
-        ctx.effect(() => ctx.locale.register(knowledgeKey,{zh:{title:'知识库'},en:{title:'Knowledge base'}}))
+        ctx.effect(() => ctx.locale.register(knowledgeKey,{zh:{title:'知识库',unavailable:'当前工作台未启用知识库。'},en:{title:'Knowledge base',unavailable:'Knowledge base is unavailable in this workspace.'}}))
         const t = ctx.locale.bind(key)
         async function openTarget(target, signal) {
           if (target.type === 'customers') {
@@ -101,14 +101,19 @@ window.__ModuleLoader__.load({
             strokeWidth:active ? 1.9 : 1.6,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
           h('path',{d:'M12 5.5c-2-1.6-4.6-2-8-1v14c3.4-1 6-.6 8 1 2-1.6 4.6-2 8-1v-14c-3.4-1-6-.6-8 1Zm0 0v14'}))
         }
-        function KnowledgePanel() {
+        function KnowledgePanel({t}) {
           const ref = useRef(null)
           useEffect(()=>{
             const holder=ref.current
             let stopped=false,dispose,unsubscribe
             void Promise.all([import('/trade-admin/knowledge.js'),import('/trade-admin/account-client.js')])
-              .then(([{mountKnowledge},{subscribeTradeAccount}])=>{
+              .then(async ([{mountKnowledge},{requestTradeAccount,subscribeTradeAccount}])=>{
+                const account=await requestTradeAccount('account')
                 if(stopped)return
+                if(account.apiClient){
+                  holder.textContent=t('unavailable')
+                  return
+                }
                 const mount=()=>{dispose?.();dispose=mountKnowledge(holder)}
                 mount()
                 unsubscribe=subscribeTradeAccount(mount)

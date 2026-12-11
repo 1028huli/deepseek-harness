@@ -1,0 +1,12 @@
+{
+  "server": "https://47.112.218.113",
+  "port": 23080,
+  "plugins": [
+    "dsh-mail-center",
+    "dsh-acquisition",
+    "dsh-companies",
+    "dsh-trade-dashboard",
+    "dsh-seo-geo",
+    "dsh-acquisition/admin"
+  ]
+}

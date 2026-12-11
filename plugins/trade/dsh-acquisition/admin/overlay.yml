@@ -23,5 +23,7 @@
   disabled: true
 - id: product-analytics
   disabled: true
+- id: remote-connection
+  disabled: !!js "process.env.DSH_TRADE_COMPANY_API === '1'"
 - id: agent-default-model
-  disabled: true
+  disabled: !!js "process.env.DSH_TRADE_COMPANY_API !== '1'"

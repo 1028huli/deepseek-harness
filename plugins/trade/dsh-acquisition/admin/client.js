@@ -274,7 +274,7 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('message', receive)
       }, [account?.role, openSettings])
       useEffect(() => {
-        if (!account) return
+        if (!account || account.apiClient) return
         const controller = new AbortController()
         api()
           .then((client) =>

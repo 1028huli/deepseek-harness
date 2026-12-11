@@ -41,6 +41,7 @@ export function localService(home, config, pool) {
     worker = fork(new URL('./worker.mjs', import.meta.url), [], { cwd: runtime,
       execArgv:['--import', require.resolve('tsx/esm')], stdio:['ignore','inherit','inherit','ipc'],
       env: {PATH:process.env.PATH, HOME:homedir(), ACQUISITION_HOME:home, ACQUISITION_GATE:key,
+        DSH_TRADE_COMPANY_API_ORIGIN:process.env.DSH_TRADE_COMPANY_API_ORIGIN,
         GEEKSEND_CLIENT_ID:process.env.GEEKSEND_CLIENT_ID || '',
         GEEKSEND_CLIENT_SECRET:process.env.GEEKSEND_CLIENT_SECRET || ''} })
     const child = worker
