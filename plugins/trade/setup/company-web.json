@@ -6,6 +6,7 @@
     "dsh-acquisition",
     "dsh-companies",
     "dsh-trade-dashboard",
+    "dsh-trade-operations",
     "dsh-seo-geo",
     "dsh-acquisition/admin"
   ]

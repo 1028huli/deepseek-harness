@@ -31,6 +31,22 @@ export function dashboardAccess(binding,actor,permissions) {
   return {...binding,canSend:Boolean(tenantScope('communication.send'))}
 }
 
+/**
+ * Resolve operating figures for a named company member with the relevant tenant read scopes.
+ * @param {object|null} binding - Configured acquisition owner-to-tenant binding.
+ * @param {object} actor - Signed-in company account.
+ * @param {object} snapshot - Effective IAM permissions.
+ * @returns Scoped access rules or null for an unbound account.
+ */
+export function operationsProgressAccess(binding, actor, snapshot) {
+  if (!binding || actor.teamId !== binding.tenantId || !binding.memberIds.includes(actor.id)) return null
+  const tenant = (code) => Boolean(snapshot.permissions[code]?.includes('tenant'))
+  return {
+    owner: binding.sourceOwner, team: binding.sourceTeam,
+    allow: { orders: tenant('order.read'), suppliers: tenant('supplier.read'), documents: tenant('document.read') },
+  }
+}
+
 /** Supplies locally confirmed replies while IMAP indexes the sent folder. */
 export async function dashboardReplyIds(pool,{tenantId,mailboxId}) {
   const [rows] = await pool.execute(`SELECT original_id AS id FROM trade_web_dashboard_replies

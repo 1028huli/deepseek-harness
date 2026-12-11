@@ -7,12 +7,12 @@ const business = 'business/(?:customers|directory|runs)'
 const dashboard = 'business/dashboard'
 
 const operations = {
-  GET: ['overview', 'platform/members', models, business, 'business/customers/' + identifier],
+  GET: ['overview', 'platform/members', models, business, 'business/customers/' + identifier, 'operations/(?:plan|progress)'],
   POST: ['companies', company + '/admin', members, members + '/' + identifier + '/reset-password',
     models, 'model-chat', 'business/customers', 'business/runs'],
   PATCH: ['account', company + '/seats', members + '/' + identifier, models + '/' + identifier,
     'business/(?:customers|directory)/' + identifier],
-  PUT: [models + '/default'],
+  PUT: [models + '/default', 'operations/plan'],
   DELETE: [models + '/' + identifier],
 }
 

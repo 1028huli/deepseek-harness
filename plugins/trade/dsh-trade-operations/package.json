@@ -1,0 +1,21 @@
+{
+  "name": "dsh-trade-operations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "外贸工作台经营计划与经营看板",
+  "exports": {
+    ".": "./host.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["host.mjs", "client.js", "panel.js", "panel.css", "store.mjs", "sections.js", "cordis.patch.yml"],
+  "dsh": {
+    "bundle": {"patch": "./cordis.patch.yml"},
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-sidebar"]
+    }
+  }
+}

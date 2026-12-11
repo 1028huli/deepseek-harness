@@ -52,7 +52,7 @@ export async function apply(ctx) {
   const [
     { arkKeyRoutes }, { arkRelay }, { connectArkSkills },
     { TradeNativeModels, provider: nativeProvider }, { completeAssistantChat, modelRoutes },
-    { businessRoutes }, { loadDashboardBinding }, { ensureKnowledgeSchema, workspaceKnowledge },
+    { businessRoutes }, { loadDashboardBinding, operationsProgressAccess }, { ensureKnowledgeSchema, workspaceKnowledge },
     { desktopHookRoutes, desktopSyncRoutes, ensureDesktopSyncSchema },
     { activeTradeAccount, verifyPassword, hashPassword, createIamManagementService,
       loadIamCapabilitySnapshot, createPlatformOperationsService },
@@ -403,6 +403,7 @@ export async function apply(ctx) {
         canResetPasswords,
         workspaceName: actor.role !== 'super_admin' ? company.name : undefined,
         dashboard: actor.role === 'super_admin' ? undefined : dashboard(),
+        operations: actor.role === 'super_admin' ? undefined : ctx.get('tradeOperations')?.panelUrl,
         metrics,
         roles: roles.filter((r) => r.status === 'active'),
         members: staff.map(({ id, name, email, status, roleName, roleCode }) => ({
@@ -523,6 +524,24 @@ export async function apply(ctx) {
   app.use(api, modelRoutes(pool, encryptionKey))
   app.use(api + '/knowledge', knowledge.router)
   if (desktopSync) app.use(api + '/desktop-sync', desktopSyncRoutes(pool, encryptionKey))
+  function operations(res) {
+    if (res.locals.actor.role === 'super_admin') throw bad(403, '请使用企业或员工账号访问经营看板')
+    const service = ctx.get('tradeOperations')
+    if (!service) throw bad(404, '经营看板插件未启用')
+    return service
+  }
+  app.get(api + '/operations/plan', handle(async (req, res) => {
+    res.json(operations(res).read(res.locals.actor, req.query.month))
+  }))
+  app.put(api + '/operations/plan', handle(async (req, res) => {
+    res.json(operations(res).edit(res.locals.actor, req.body))
+  }))
+  app.get(api + '/operations/progress', handle(async (req, res) => {
+    const service = operations(res)
+    const actor = res.locals.actor
+    const snapshot = await loadIamCapabilitySnapshot(pool, actor)
+    res.json(await service.progress(req.query.month, operationsProgressAccess(dashboardBinding, actor, snapshot)))
+  }))
   app.use(api + '/business', businessRoutes(pool, dashboard, {
     binding:dashboardBinding, acquisition:()=>ctx.get('tradeDashboardSource'), mail:()=>ctx.get('tradeDashboardMail'),
     complete:(actor,messages,signal)=>completeAssistantChat(pool,encryptionKey,actor,messages,signal),

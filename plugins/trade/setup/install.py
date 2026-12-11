@@ -196,10 +196,10 @@ def install(ports, skip_build, company_admin, server, company_web):
         ADMIN.mkdir(mode=0o700, parents=True, exist_ok=True)
         install_company_plugins(company_web['plugins'])
         return
-    plugins = [ROOT / name for name in (*PLUGINS, 'dsh-trade-dashboard')]
+    plugins = [ROOT / name for name in (*PLUGINS, 'dsh-trade-dashboard', 'dsh-trade-operations')]
     company_directory = ROOT / 'dsh-companies'
     if (company_directory / 'package.json').is_file():
-        plugins.insert(-1, company_directory)
+        plugins.insert(len(PLUGINS), company_directory)
     if company_admin:
         configure_company_admin(state, path)
         plugins.append(ADMIN_PLUGIN)

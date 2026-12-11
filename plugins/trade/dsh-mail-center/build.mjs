@@ -11,6 +11,7 @@ for(const [patch,marker] of [
   ['geeksend-compose.patch','"/api/mail-center/geeksend/send"'],
   ['dashboard-navigation.patch','export async function locateMailCenterMessage('],
   ['company-inbox.patch','function bindMailCenterMarkUnread('],
+  ['website-inquiry.patch','MC_INQUIRY_DRAFT_PREFIX'],
 ]){
   if(!readFileSync(compose,'utf8').includes(marker)){
     execFileSync('patch',['--batch','--forward','-p1','-i',fileURLToPath(new URL(patch,import.meta.url))],{cwd:base,stdio:'inherit'})

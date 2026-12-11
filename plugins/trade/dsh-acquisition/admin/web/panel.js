@@ -249,8 +249,10 @@ function navigation(data) {
   el('workspace').textContent = data.workspaceName || '平台管理'
   const tabs = platform
     ? { companies: '公司管理', staff: '所有员工', account: '账号设置' }
-    : { ...(data.dashboard && {dashboard:'业务看板'}), ...areas, ...(data.actor.role === 'admin' && { ark: '火山技能密钥' }), account: '账号设置' }
+    : { ...(data.dashboard && {dashboard:'业务看板'}), ...(data.operations && {operations:'经营看板'}),
+      ...areas, ...(data.actor.role === 'admin' && { ark: '火山技能密钥' }), account: '账号设置' }
   if (area === 'dashboard' && !data.dashboard) area = ''
+  if (area === 'operations' && !data.operations) area = ''
   if (!area) {
     if (platform) area = entry === 'staff' ? 'staff' : 'companies'
     else if (entry === 'models') area = 'models'
@@ -258,6 +260,7 @@ function navigation(data) {
     else if (entry === 'runs') area = 'runs'
     else if (entry === 'customers') area = 'customers'
     else if (entry === 'knowledge' && !data.apiClient) area = 'knowledge'
+    else if (entry === 'operations' && data.operations) area = 'operations'
     else area = data.dashboard ? 'dashboard' : 'customers'
   }
   menu.hidden = false
@@ -772,16 +775,32 @@ async function reload() {
   el('rows').replaceChildren()
   navigation(data)
   const inDashboard = area === 'dashboard' && Boolean(data.dashboard)
+  const inOperations = area === 'operations' && Boolean(data.operations)
   const inKnowledge = area === 'knowledge' && Boolean(data.workspaceName)
-  el('title').parentElement.hidden = inDashboard || inKnowledge
-  el('summary').hidden = inDashboard || inKnowledge
-  el('rows').hidden = inDashboard || inKnowledge
-  el('trade-dashboard').hidden = !inDashboard && !inKnowledge
+  const inPanel = inDashboard || inKnowledge || inOperations
+  el('trade-dashboard').closest('main').classList.toggle('operations-workspace', inOperations)
+  el('title').parentElement.hidden = inPanel
+  el('summary').hidden = inPanel
+  el('rows').hidden = inPanel
+  el('trade-dashboard').hidden = !inPanel
   if (inKnowledge) {
     disposeDashboard = mountKnowledge(el('trade-dashboard'))
     return
   }
   if (inDashboard) return renderDashboard(data.dashboard,version)
+  if (inOperations) {
+    const { mountOperations } = await import(data.operations)
+    if (version !== renderVersion) return
+    disposeDashboard = mountOperations(el('trade-dashboard'), {
+      enterprise: true,
+      open: (panel) => {
+        if (panel === 'business' && !data.dashboard) throw new Error('业务看板未启用')
+        area = panel === 'business' ? 'dashboard' : 'knowledge'
+        return reload()
+      },
+    })
+    return
+  }
   if (area === 'account') {
     await renderAccount(version)
     if (data.actor.role === 'super_admin' && version === renderVersion)

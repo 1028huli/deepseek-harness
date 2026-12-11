@@ -1,5 +1,7 @@
 import { researchPanel } from './research-panel.js'
 import { descriptionTag, repairPlan } from './repair-plan.js'
+import { websiteWorkspace } from './website-operations.js'
+import { websiteBuilderPanel } from './website-builder.js'
 
 const base = '/local-seo-geo'
 const labels = {
@@ -43,7 +45,7 @@ function button(label, handler, className) {
   return item
 }
 
-export function mount(host, openSkillDraft) {
+export function mount(host, openSkillDraft, navigate) {
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' })
   const css = el('link')
   css.rel = 'stylesheet'
@@ -51,6 +53,14 @@ export function mount(host, openSkillDraft) {
   const main = el('main')
   const toolbar = el('header')
   const switcher = el('div', null, 'switcher')
+  const sections = el('nav', null, 'website-sections')
+  sections.setAttribute('aria-label', '网站管理')
+  const overview = button('网站总览', () => selectTab('overview'))
+  const build = button('建站', () => selectTab('builder'))
+  const products = button('产品管理', () => selectTab('products'))
+  const inquiries = button('询单收件箱', () => selectTab('inquiries'))
+  const seo = button('SEO / GEO', () => selectTab('audit'))
+  sections.append(overview, build, products, inquiries, seo)
   const content = el('section', null, 'content')
   const notice = el('p', '', 'notice')
   notice.setAttribute('role', 'status')
@@ -79,15 +89,15 @@ export function mount(host, openSkillDraft) {
   formActions.append(button('取消', () => dialog.close()), saveSite)
   form.append(formNotice, formActions)
   dialog.append(form)
-  toolbar.append(el('h1', 'SEO / GEO'), switcher)
-  main.append(toolbar, notice, content, dialog, repair)
+  toolbar.append(el('h1', '网站管理'), switcher)
+  main.append(toolbar, sections, notice, content, dialog, repair)
   root.replaceChildren(css, main)
 
   let data = { sites: [], runs: [], tasks: [] }
   let siteId = ''
   let runId = ''
   let report
-  let tab = 'audit'
+  let tab = 'overview'
   let filter = 'auto'
   let busy = false
   let stopped = false
@@ -99,13 +109,16 @@ export function mount(host, openSkillDraft) {
   async function call(path = '/', body) {
     const response = await fetch(base + '/api' + path, {
       signal: lifetime.signal, cache: 'no-store',
-      ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+      ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Website-Edit': '1' }, body: JSON.stringify(body) } : {}),
     })
     const result = await response.json()
     if (!response.ok) throw new Error(result.error || '读取失败')
     return result
   }
   const research = researchPanel(call)
+  const commerce = websiteWorkspace({ el, button, dateText, call, navigate, signal: lifetime.signal })
+  const builder = websiteBuilderPanel({ el, button, dateText, call })
+  let closeBuilder
 
   function descriptionEditor(issue) {
     const area = el('section', null, 'seo-description-editor')
@@ -299,6 +312,17 @@ export function mount(host, openSkillDraft) {
     render()
   }
   function reload() { void load().catch((error) => { if (!stopped) notice.textContent = error.message }) }
+  function selectTab(id) {
+    tab = id
+    render()
+    if (tab === 'audit') reload()
+  }
+  function showReport(id) {
+    runId = id
+    report = null
+    filter = 'auto'
+    selectTab('audit')
+  }
   async function act(path, body, after) {
     if (busy) return
     busy = true
@@ -318,7 +342,7 @@ export function mount(host, openSkillDraft) {
       const result = await call('/site', Object.fromEntries(new FormData(form)))
       siteId = result.id
       runId = ''
-      tab = 'audit'
+      if (tab !== 'overview') tab = 'audit'
       dialog.close()
       form.reset()
       await load()
@@ -327,7 +351,50 @@ export function mount(host, openSkillDraft) {
     } finally { saveSite.disabled = false }
   }
 
+  function showOverview(site, runs, tasks) {
+    if (!site) {
+      const empty = el('section', null, 'card empty')
+      empty.append(el('h2', '创建企业官网'), el('p', '先准备公司资料、产品目录和询单表单。正式域名可在上线时配置。'),
+        button('开始建站', () => selectTab('builder'), 'primary'))
+      content.append(empty)
+      return
+    }
+    const head = el('section', null, 'card website-profile')
+    const details = el('div')
+    details.append(el('h2', site.name), el('p', [site.url, site.market, site.language].filter(Boolean).join(' · ')))
+    head.append(details)
+    if (/^https?:\/\//i.test(site.url)) {
+      const link = el('a', '访问官网', 'website-link')
+      link.href = site.url
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      head.append(link)
+    }
+    const metrics = el('div', null, 'website-metrics')
+    const audits = el('section', null, 'card website-metric')
+    audits.append(el('h3', '体检记录'), el('strong', runs.length), button('查看历史', () => selectTab('history')))
+    const fixes = el('section', null, 'card website-metric')
+    const pending = tasks.filter((task) => task.status !== 'verified').length
+    fixes.append(el('h3', '未完成的修复任务'), el('strong', pending), button('查看修复任务', () => selectTab('tasks')))
+    metrics.append(audits, fixes)
+    const latest = el('section', null, 'card website-latest')
+    latest.append(el('h3', '最近一次体检或复查'))
+    const run = runs[0]
+    if (run) {
+      const activity = el('div', null, 'row')
+      const summary = el('div')
+      summary.append(el('strong', run.target || '站点体检'), el('p', dateText(run.created_at)))
+      activity.append(summary, status(run.status), button('查看报告', () => showReport(run.id), 'primary'))
+      latest.append(activity)
+    } else {
+      latest.append(el('p', '暂无体检记录'), button('进入站点体检', () => selectTab('audit')))
+    }
+    content.append(head, metrics, latest)
+  }
+
   function render() {
+    closeBuilder?.()
+    closeBuilder = undefined
     const site = data.sites.find(({ id }) => id === siteId)
     const picker = el('select')
     picker.setAttribute('aria-label', '当前站点')
@@ -337,8 +404,35 @@ export function mount(host, openSkillDraft) {
     const add = button('添加站点', () => { formNotice.textContent = ''; dialog.showModal() })
     const connections = button('数据连接', () => { tab = 'connections'; render() })
     const skills = button('五步技能', () => { tab = 'skills'; render() })
-    switcher.replaceChildren(...(site ? [picker] : []), add, connections, skills)
+    const inOverview = tab === 'overview'
+    const inBuilder = tab === 'builder'
+    const inCommerce = tab === 'products' || tab === 'inquiries'
+    overview.setAttribute('aria-pressed', String(inOverview))
+    build.setAttribute('aria-pressed', String(inBuilder))
+    products.setAttribute('aria-pressed', String(tab === 'products'))
+    inquiries.setAttribute('aria-pressed', String(tab === 'inquiries'))
+    seo.setAttribute('aria-pressed', String(!inOverview && !inCommerce && !inBuilder))
+    switcher.replaceChildren(...(inBuilder ? [] : [
+      ...(site ? [picker] : []), add, ...(inOverview || inCommerce ? [] : [connections, skills]),
+    ]))
     content.replaceChildren()
+    if (inBuilder) {
+      research.pause()
+      closeBuilder = builder(content)
+      return
+    }
+    if (inCommerce) {
+      research.pause()
+      commerce(content, tab, site, button('添加站点', () => add.click(), 'primary'))
+      return
+    }
+    const runs = data.runs.filter((run) => run.site_id === siteId)
+    const tasks = data.tasks.filter((task) => task.site_id === siteId)
+    if (inOverview) {
+      research.pause()
+      showOverview(site, runs, tasks)
+      return
+    }
     if (!site) {
       if (tab === 'skills') {
         research.pause()
@@ -357,8 +451,6 @@ export function mount(host, openSkillDraft) {
       content.append(empty)
       return
     }
-    const runs = data.runs.filter((run) => run.site_id === siteId)
-    const tasks = data.tasks.filter((task) => task.site_id === siteId)
     const heading = el('div', null, 'site')
     const identity = el('div')
     identity.append(el('h2', site.name), el('p', [site.url, site.market, site.language].filter(Boolean).join(' · ')))
@@ -374,7 +466,7 @@ export function mount(host, openSkillDraft) {
       ['audit', '站点体检'], ['market', '关键词与竞品'], ['gsc', 'GSC 与内容机会'],
       ['geo', 'GEO 引用监测'], ['tasks', '修复任务'], ['history', '体检历史'],
     ]) {
-      const item = button(title, () => { tab = id; render(); if (id === 'audit') reload() })
+      const item = button(title, () => selectTab(id))
       item.setAttribute('aria-pressed', String(tab === id))
       nav.append(item)
     }
@@ -396,13 +488,7 @@ export function mount(host, openSkillDraft) {
         const row = el('div', null, 'card row')
         const facts = el('div')
         facts.append(el('strong', run.target || '站点体检'), el('p', [dateText(run.created_at), run.error].filter(Boolean).join(' · ')))
-        row.append(facts, status(run.status), button('查看结果', () => {
-          runId = run.id
-          report = null
-          tab = 'audit'
-          filter = 'auto'
-          reload()
-        }))
+        row.append(facts, status(run.status), button('查看结果', () => showReport(run.id)))
         content.append(row)
       }
     } else if (tab === 'tasks') {
@@ -488,7 +574,7 @@ export function mount(host, openSkillDraft) {
   }
   reload()
   const timer = setInterval(() => {
-    if (!busy && !dialog.open && !repair.open && data.runs.some(active)) reload()
+    if (!['products', 'inquiries', 'builder'].includes(tab) && !busy && !dialog.open && !repair.open && data.runs.some(active)) reload()
   }, 2500)
-  return () => { stopped = true; research.stop(); lifetime.abort(); clearInterval(timer) }
+  return () => { stopped = true; closeBuilder?.(); research.stop(); lifetime.abort(); clearInterval(timer) }
 }

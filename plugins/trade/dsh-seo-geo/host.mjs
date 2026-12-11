@@ -8,6 +8,8 @@ import { runAudit, websiteUrl } from './audit.mjs'
 import { suggestDescription } from './page-description.mjs'
 import { researchWorkspace } from './research-store.mjs'
 import { listSeoSkills, registerSeoSkills, seoSkillDraft } from './skills.mjs'
+import { websiteOperations } from './website-operations.mjs'
+import { websiteBuilder } from './website-builder.mjs'
 
 export const inject = ['webServer', 'credentials', 'skills']
 const base = '/local-seo-geo'
@@ -15,7 +17,7 @@ const apiBase = base + '/api'
 const now = () => new Date().toISOString()
 const invalid = (message, status = 400) => Object.assign(new Error(message), { status })
 
-async function readBody(req) {
+async function readBody(req, limit = 24_576) {
   if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
     throw invalid('此操作需要 JSON 请求', 415)
   }
@@ -23,7 +25,7 @@ async function readBody(req) {
   const chunks = []
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 24_576) throw invalid('请求内容过长', 413)
+    if (size > limit) throw invalid('请求内容过长', 413)
     chunks.push(chunk)
   }
   try {
@@ -69,6 +71,12 @@ export function apply(ctx) {
   ctx.effect(() => {
     const db = database()
     const research = researchWorkspace(db, ctx.credentials)
+    const commerce = websiteOperations(db)
+    const builder = websiteBuilder(db)
+    const checkProducts = setInterval(() => {
+      void commerce.checkNext().catch((error) => ctx.logger.warn('Website product recheck failed: ' + (error.code || error.name)))
+    }, 10_000)
+    checkProducts.unref()
     const stmt = (sql) => db.prepare(sql)
     let active
     let closed = false
@@ -150,6 +158,14 @@ export function apply(ctx) {
         const request = new URL(req.url, 'http://localhost')
         const path = request.pathname.slice(apiBase.length) || '/'
         try {
+          if (req.method === 'GET' && path === '/builder/drafts') return json(200, { drafts: builder.summary() })
+          if (req.method === 'GET' && path === '/builder/draft') return json(200, builder.get(request.searchParams.get('id')))
+          if (req.method === 'GET' && path === '/builder/releases') return json(200, { releases: builder.releases(request.searchParams.get('id')) })
+          if (req.method === 'GET' && path === '/commerce') {
+            const page = Number(request.searchParams.get('page') || '0')
+            if (!Number.isSafeInteger(page) || page < 0 || page > 10000) throw invalid('页码无效')
+            return json(200, commerce.list(request.searchParams.get('siteId'), page))
+          }
           if (req.method === 'GET' && path === '/skills') {
             const registered = new Set((await ctx.skills.list()).filter((item) => item.invocation.userInvocable).map((item) => item.name))
             return json(200, { skills: listSeoSkills().filter((item) => registered.has(item.name)) })
@@ -176,8 +192,14 @@ export function apply(ctx) {
             return json(200, { run, results })
           }
           if (req.method !== 'POST') return json(405, { error: '不支持此操作' })
-          const body = await readBody(req)
+          const buildWebsite = path === '/builder/save' || path === '/builder/preview' || path === '/builder/release'
+          if ((buildWebsite || path.startsWith('/commerce/')) && req.headers['x-website-edit'] !== '1') throw invalid('请求无效', 403)
+          const body = await readBody(req, buildWebsite ? 262_144 : undefined)
           if (closed) return json(503, { error: '插件正在关闭' })
+          if (path === '/builder/save') return json(200, builder.save(body))
+          if (path === '/builder/preview') return json(200, await builder.preview(body))
+          if (path === '/builder/release') return json(200, builder.prepare(body.id, body.revision))
+          if (path.startsWith('/commerce/')) return json(200, await commerce.owner(path, body, ctx.get('tradeWebsiteCustomers')))
           if (path.startsWith('/research/')) return json(200, await research.post(path, body))
           if (path === '/site') {
             let url
@@ -251,7 +273,23 @@ export function apply(ctx) {
         }
       },
     })
+    const disposeConnector = ctx.webServer.register({
+      path: base + '/connect/website', kind: 'exact', auth: 'anonymous',
+      async handler(req, res) {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-store')
+        if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end('{}')
+        try {
+          const result = await commerce.connector(await readBody(req), req.headers.authorization)
+          return res.writeHead(200).end(JSON.stringify(result))
+        } catch (error) {
+          if (!error.status) ctx.logger.warn('Website connector failed: ' + (error.code || error.name))
+          return res.writeHead(error.status || 500).end(JSON.stringify({ error: error.status ? error.message : '官网接入请求失败' }))
+        }
+      },
+    })
     const assets = [['panel.js', 'text/javascript'], ['research-panel.js', 'text/javascript'],
+      ['website-operations.js', 'text/javascript'], ['website-builder.js', 'text/javascript'], ['website-presets.js', 'text/javascript'],
       ['repair-plan.js', 'text/javascript'], ['panel.css', 'text/css']].map(([name, type]) =>
       ctx.webServer.register({
         path: base + '/' + name, kind: 'exact', auth: 'required',
@@ -268,6 +306,9 @@ export function apply(ctx) {
       closed = true
       active?.controller.abort()
       research.close()
+      clearInterval(checkProducts)
+      commerce.close()
+      disposeConnector()
       disposeApi()
       for (const dispose of assets) dispose()
       db.close()

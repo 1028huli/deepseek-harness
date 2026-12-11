@@ -66,8 +66,12 @@ main {
   padding-top: 46px;
 }
 main:has(#trade-dashboard:not([hidden])) {
-  max-width: 1500px;
+  max-width: var(--trade-panel-width, 1500px);
   padding: 20px clamp(12px, 2.7vw, 34px) 26px;
+}
+main.operations-workspace {
+  --trade-panel-width: none;
+  width: 100%;
 }
 .card,
 dialog {

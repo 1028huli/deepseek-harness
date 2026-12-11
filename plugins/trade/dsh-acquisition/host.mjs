@@ -13,6 +13,7 @@ import { respondTradeAssistant } from './assistant-chat.mjs'
 import { matchWritingCustomer, withWritingReply } from './assistant-customer.mjs'
 import { marketingDrafts } from './marketing-drafts.mjs'
 import { desktopSession, desktopSettings } from './desktop-settings.mjs'
+import { operationsPermissions, readOperationsProgress } from './operations-progress.mjs'
 
 export const inject = ['webServer']
 const prefix = '/local-acquisition'
@@ -87,6 +88,27 @@ export function apply(ctx, options={}) {
     },
     complete(sourceOwner,sourceTeam,messages,signal) {
       if (sourceOwner===owner && sourceTeam===team && config.assistantRunnerId) return service.assistantChat(messages,signal)
+    },
+  }))
+  ctx.effect(() => ctx.provide('tradeWebsiteCustomers', {
+    async isVisible(id) {
+      await service.ready()
+      const [rows] = await pool.execute(
+        "SELECT id FROM customers WHERE id=? AND team_id=? AND (owner_id=? OR pool_status='public') LIMIT 1",
+        [id, team, owner],
+      )
+      return rows.length > 0
+    },
+  }))
+  function operationsProgress(month, allow) {
+    return readOperationsProgress(pool, { owner, team, month, allow,
+      onError: (key, failure) => ctx.logger.warn('Operations source ' + key + ' unavailable: ' + (failure.code || failure.name)),
+    })
+  }
+  ctx.effect(() => ctx.provide('tradeOperationsSource', {
+    readOwner(month) { return operationsProgress(month, operationsPermissions) },
+    read(sourceOwner, sourceTeam, month, allow) {
+      if (sourceOwner === owner && sourceTeam === team) return operationsProgress(month, allow)
     },
   }))
   ctx.effect(() => async () => {

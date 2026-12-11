@@ -25,6 +25,8 @@
     "pipeline.mjs",
     "workbench-summary.mjs",
     "daily-dashboard.mjs",
+    "operations-progress.mjs",
+    "company-workbench.mjs",
     "dashboard-assistant.mjs",
     "assistant-chat.mjs",
     "assistant-customer.mjs",

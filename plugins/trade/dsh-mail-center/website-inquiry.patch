@@ -1,0 +1,116 @@
+--- a/mail-entry.ts
++++ b/mail-entry.ts
+@@ -1 +1 @@
+-export { initializeMail, openDashboardMail } from './src/prototype-api'
++export { initializeMail, openDashboardMail, openWebsiteInquiry } from './src/prototype-api'
+--- a/src/prototype-api.ts
++++ b/src/prototype-api.ts
+@@ -180,7 +180,7 @@
+ } from "./modules/navigation";
+ import { disposeContainerLoad, renderContainerLoad } from "./modules/container-load";
+ import { renderEmailReturnFlow } from "./modules/email-return-flow";
+-import { MAIL_SECTION_ITEMS, loadMailCenter, locateMailCenterMessage, mcComposeDraftSaveNow, renderMailSectionNav } from "./modules/mail-center";
++import { MAIL_SECTION_ITEMS, loadMailCenter, locateMailCenterMessage, mcComposeDraftSaveNow, openMailCenterCompose, renderMailSectionNav } from "./modules/mail-center";
+ import { loadOrders, openOrderDetail, ordWireList } from "./modules/orders";
+ import { bindFileCenterEvents, loadFileCenter } from "./modules/file-center";
+ import { leaveAutoFlowAccount, renderAutoFlow, renderAutoFlowHistory, startAutoFlowScheduler, stopAutoFlowFeed, stopAutoFlowMonitor } from "./modules/auto-flow-tasks";
+@@ -4368,6 +4368,16 @@
+   activateNavView('mail-center', () => { void locateMailCenterMessage(id, 'inbound', reply) })
+ }
+
++export function openWebsiteInquiry(inquiry: { id: string; to: string; subject: string; message: string }) {
++  if (!/^[0-9a-f-]{36}$/.test(inquiry.id)) return
++  mcComposeDraftSaveNow()
++  activateNavView('mail-center', () => {
++    openMailCenterCompose({
++      to: inquiry.to, subject: inquiry.subject, inquiry: { id: inquiry.id, message: inquiry.message },
++    })
++  })
++}
++
+ export async function initializeMail() {
+   state.user = (await api<{ user: User }>('/api/auth/me')).user
+   await (await import('./modules/platform-approvals')).loadIamCapabilities(state.user)
+--- a/src/modules/mail-center.ts
++++ b/src/modules/mail-center.ts
+@@ -2243,6 +2243,7 @@
+ const mcChipsTokens = new WeakMap<HTMLElement, string[]>();
+ const MC_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+ const MC_DRAFT_KEY = "gj_mc_compose_draft";
++const MC_INQUIRY_DRAFT_PREFIX = "gj_mc_website_inquiry_draft:";
+ // 就地回复的草稿按原信分开存，绝不串进「新写信」的草稿
+ const MC_REPLY_DRAFT_PREFIX = "gj_mc_reply_draft:";
+
+@@ -2256,7 +2257,8 @@
+ /** 当前写信界面的草稿落在哪个 key：回复/转发（按原信 id）或新写信 */
+ function mcComposeDraftKey() {
+   // 回复已与写信共用 #mcComposePane，靠 data-mc-for-message 区分；旧的就地回复卡仍兼容
+-  const root = document.getElementById("mcComposePane") || document.getElementById("mcComposeInline");
++  const root = mcComposeRoot();
++  if (root?.dataset.mcInquiryId) return MC_INQUIRY_DRAFT_PREFIX + root.dataset.mcInquiryId;
+   const forMessage = root?.dataset.mcForMessage || "";
+   return forMessage ? MC_REPLY_DRAFT_PREFIX + forMessage : MC_DRAFT_KEY;
+ }
+@@ -2785,7 +2787,7 @@
+   mcFocusWriting(false);
+ }
+
+-type McComposePrefill = { to?: string; cc?: string; subject?: string; quoteHtml?: string; inReplyTo?: string; references?: string; mailboxId?: string };
++type McComposePrefill = { to?: string; cc?: string; subject?: string; quoteHtml?: string; inReplyTo?: string; references?: string; mailboxId?: string; inquiry?: { id: string; message: string } };
+ type McComposeDraft = { mailboxId?: string; to?: string; cc?: string; bcc?: string; subject?: string; html?: string; inReplyTo?: string; references?: string };
+
+ /** 富文本工具栏（浮窗/就地回复共用）：B/I/U/S · 文字颜色/高亮/字号/字体 · 格式刷/插入图片 · 对齐 · 列表/链接/清除 */
+@@ -2968,14 +2970,15 @@
+     // 回复/转发：默认用原邮件的收发邮箱，保持会话在同一账号下
+     account = accounts.find((item) => item.id === prefill.mailboxId) || account;
+   }
++  mcComposeDraftSaveNow();
+   mcComposeAttachments = [];
+   mcContactPool = null; // 每次打开重取一次联系人池，保证新建的测试档案能被补全到
+   void mcEnsureContactPool();
+   // 草稿恢复：没有显式预填（收件人/引用块）时，取上次未发送的草稿
+   let draft: McComposeDraft | null = null;
+-  if (!prefill.to && !prefill.quoteHtml) {
++  if (prefill.inquiry || (!prefill.to && !prefill.quoteHtml)) {
+     try {
+-      const raw = draftStorage.getItem(MC_DRAFT_KEY);
++      const raw = draftStorage.getItem(prefill.inquiry ? MC_INQUIRY_DRAFT_PREFIX + prefill.inquiry.id : MC_DRAFT_KEY);
+       if (raw) draft = JSON.parse(raw);
+     } catch { draft = null; }
+   }
+@@ -3158,6 +3161,17 @@
+
+ function mcComposeWire(root: HTMLElement, prefill: McComposePrefill, draft: McComposeDraft | null, account: MailCenterAccount) {
+   // 会话线程头挂根节点 dataset：发送与草稿保存都从这里取
++  if (prefill.inquiry) {
++    root.dataset.mcInquiryId = prefill.inquiry.id;
++    const detail = document.createElement("details");
++    const label = document.createElement("summary");
++    label.textContent = "查看官网询单原文";
++    const text = document.createElement("p");
++    text.style.whiteSpace = "pre-wrap";
++    text.textContent = prefill.inquiry.message;
++    detail.append(label, text);
++    root.querySelector(".mc-compose-editor-wrap")?.before(detail);
++  }
+   root.dataset.mcInReplyTo = prefill.inReplyTo || draft?.inReplyTo || "";
+   root.dataset.mcReferences = prefill.references || draft?.references || "";
+   root.querySelector("#mcComposeClose")?.addEventListener("click", () => closeComposeDrawer());
+@@ -3531,6 +3545,7 @@
+   if (sendLabel) sendLabel.textContent = "发送中…";
+   try {
+     const root = mcComposeRoot();
++    const draftKey = mcComposeDraftKey();
+     const geeksend = qs<HTMLSelectElement>("#mcGeeksendChannel")?.value === "geeksend";
+     const requestId = geeksend && root
+       ? (root.dataset.mcGeeksendRequest ||= "mc-geeksend-" + crypto.randomUUID()) : "";
+@@ -3548,8 +3563,7 @@
+       throw new Error(result.note || "Geeksend 确认发送失败");
+     }
+     // 发送成功或已登记 Geeksend 发送任务：清掉对应草稿。
+-    draftStorage.removeItem(MC_DRAFT_KEY);
+-    if (root?.dataset.mcForMessage) draftStorage.removeItem(MC_REPLY_DRAFT_PREFIX + root.dataset.mcForMessage);
++    draftStorage.removeItem(draftKey);
+     closeComposeDrawer(true);
+     if (geeksend) {
+       toast(result.status === "uncertain" ? "发送结果待核对，可在 Geeksend 发件账号中查看"
