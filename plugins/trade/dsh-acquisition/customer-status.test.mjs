@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {matchesCustomerFilters, matchesStatus, progressLabel, scopeStatistics} from './customer-status.mjs'
+import {matchesCustomerFilters, matchesStatus, progressLabel, scopeStatistics, scopeStatuses} from './customer-status.mjs'
+
+test('采集总表筛选待发和异常，公海池筛选实际投递与回复状态',()=>{
+  const collected=scopeStatuses.collected.map(([key])=>key)
+  for(const key of ['sent','read','replied'])assert.ok(!collected.includes(key))
+  for(const key of ['unsent','queued','send_failed','send_uncertain','address_error'])assert.ok(collected.includes(key))
+  for(const key of ['awaiting','read','replied'])assert.ok(scopeStatuses.public.some(([status])=>status===key))
+})
 
 test('我的客户所选的评级不会影响其他表',()=>{
   const row={mailStatus:'collected',salesStage:null,grade:null}

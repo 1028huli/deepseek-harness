@@ -24,7 +24,7 @@ export const progressLabels={
 }
 
 export const scopeStatuses={
-  collected:[['all','全部'],['unsent','待发信'],['queued','已加入任务'],['sent','已发信'],['read','已读'],['replied','已回复'],
+  collected:[['all','全部'],['unsent','待发信'],['queued','已加入任务'],
     ['send_failed','发送失败'],['send_uncertain','发送结果待核对'],['address_error','地址错误']],
   public:[['all','全部'],['unsent','待发信'],['queued','已加入任务'],['awaiting','已发信待回复'],['read','已读'],['replied','已回复'],
     ['waiting','等待下次跟进'],['completed','任务已结束'],['reply_pending','回复待确认'],['auto_reply','自动回复'],['no_current_demand','暂时没需求'],
