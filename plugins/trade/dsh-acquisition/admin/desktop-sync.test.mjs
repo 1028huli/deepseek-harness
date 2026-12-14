@@ -3,8 +3,31 @@ import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { geeksendMessageId } from '../geeksend-sending.mjs'
+import { geeksendTaskOpenId } from '../geeksend-opens.mjs'
+import { recordDesktopMailEvent } from './desktop-sync.mjs'
 
 const base=process.env.TRADE_ADMIN_TEST_URL
+
+test('退订和投诉始终按公司地址停发，仅给有可靠编号的邮件记录事件',async ()=>{
+  const writes=[]
+  const db={execute:async(sql,args)=>writes.push([sql.match(/INSERT INTO (\w+)/)[1],...args])}
+  const recipient='one@example.test'
+  const event=(event_action,fields)=>recordDesktopMailEvent(db,'tenant',{
+    event_object:'campaign_email',event_action,data:{email:'One@Example.test',...fields},
+  })
+  for(const task_id of [undefined,Number.MAX_SAFE_INTEGER+1,'invalid',['42']]){
+    await event('unsubscribed',{task_id})
+    assert.deepEqual(writes.splice(0),[['trade_desktop_suppressions','tenant',recipient,'unsubscribed']])
+  }
+  await event('complained',{task_id:'42'})
+  await event('unsubscribed',{flag:'flag-two'})
+  assert.deepEqual(writes,[
+    ['trade_desktop_suppressions','tenant',recipient,'complained'],
+    ['trade_mail_stop_signals','tenant',geeksendTaskOpenId('42',recipient),'complained'],
+    ['trade_desktop_suppressions','tenant',recipient,'unsubscribed'],
+    ['trade_mail_stop_signals','tenant',geeksendMessageId('flag-two',recipient),'unsubscribed'],
+  ])
+})
 
 test('公司会话限定邮件和跟进同步，回调可以先于发信登记到达',{skip:!base},async ()=>{
   const [email,password]=(await readFile(process.env.TRADE_ADMIN_TEST_LOGIN_FILE,'utf8')).trim().split('\n')

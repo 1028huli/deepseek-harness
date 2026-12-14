@@ -44,6 +44,11 @@ export async function ensureMailStatisticsSchema(db) {
     kind ENUM('clicked','replied','bounced') NOT NULL, occurred_at DATETIME(3) NOT NULL,
     PRIMARY KEY (team_id,event_key,kind)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`)
+  await db.query(`CREATE TABLE IF NOT EXISTS trade_mail_stop_signals (
+    team_id VARCHAR(64) NOT NULL, event_key VARCHAR(255) NOT NULL,
+    kind ENUM('unsubscribed','complained') NOT NULL, occurred_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (team_id,event_key,kind)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`)
   await db.query(`CREATE TABLE IF NOT EXISTS trade_mail_runs (
     team_id VARCHAR(64) NOT NULL, owner_id VARCHAR(64) NOT NULL,
     kind VARCHAR(8) NOT NULL, run_id VARCHAR(128) NOT NULL,
@@ -76,19 +81,31 @@ export async function writeMailStatistics(db,owner,{sends,runs}) {
   }
 }
 
+function signal(kind) {
+  const table = kind==='unsubscribed' || kind==='complained' ? 'trade_mail_stop_signals' : 'trade_mail_signals'
+  return `(SELECT MIN(e.occurred_at) FROM ${table} e
+    WHERE e.team_id=s.team_id AND e.event_key IN (s.open_key,s.task_key) AND e.kind='${kind}')`
+}
+
+/** Message-specific timestamps for a trade_desktop_sends row aliased as s. */
+export const deliveryEventTimes = `
+  COALESCE(s.replied_at,${signal('replied')}) AS repliedAt,
+  COALESCE(s.bounced_at,${signal('bounced')}) AS bouncedAt,
+  (SELECT MIN(o.opened_at) FROM trade_desktop_opens o WHERE o.team_id=s.team_id
+    AND o.event_key IN (s.open_key,s.task_key)) AS openedAt,
+  ${signal('clicked')} AS clickedAt,
+  ${signal('unsubscribed')} AS unsubscribedAt,
+  ${signal('complained')} AS complainedAt`
+
 async function deliveries(pool,actor,{since,team,legacy}) {
   const args = team ? [actor.teamId] : scope(actor)
   if (since) args.push(since)
-  const signal = kind => `(SELECT MIN(e.occurred_at) FROM trade_mail_signals e
-    WHERE e.team_id=s.team_id AND e.event_key IN (s.open_key,s.task_key) AND e.kind='${kind}')`
   const [rows] = await pool.execute(`SELECT s.message_id AS messageId,s.recipient AS recipient,s.customer_id AS entityId,
-    s.sent_at AS sentAt,COALESCE(s.replied_at,${signal('replied')}) AS repliedAt,
-    COALESCE(s.bounced_at,${signal('bounced')}) AS bouncedAt,
+    s.sent_at AS sentAt,stop.reason AS stopReason,${deliveryEventTimes},
     f.company,f.converted,f.sender AS senderEmail,f.entity_type AS entityType,f.subject,f.campaign,f.opened AS openCount,f.clicked AS clickCount,
-    f.first_open AS firstOpenedAt,f.last_open AS lastOpenedAt,f.last_click AS lastClickedAt,
-    (SELECT MIN(o.opened_at) FROM trade_desktop_opens o WHERE o.team_id=s.team_id
-      AND o.event_key IN (s.open_key,s.task_key)) AS callbackOpen,${signal('clicked')} AS callbackClick
+    f.first_open AS firstOpenedAt,f.last_open AS lastOpenedAt,f.last_click AS lastClickedAt
     FROM trade_desktop_sends s LEFT JOIN trade_mail_facts f USING(team_id,owner_id,origin,send_id)
+    LEFT JOIN trade_desktop_suppressions stop ON stop.team_id=s.team_id AND stop.recipient=s.recipient
     WHERE s.team_id=? ${team?'':'AND s.owner_id=?'} AND s.status='sent' ${since?'AND s.sent_at>=?':''}`,args)
   const unique = new Map()
   for (const row of [...rows,...legacy]) {
@@ -111,14 +128,19 @@ async function deliveries(pool,actor,{since,team,legacy}) {
     }
     log.repliedAt ||= iso(row.repliedAt)
     log.bouncedAt ||= iso(row.bouncedAt)
-    log.firstOpenedAt ||= iso(row.firstOpenedAt || row.callbackOpen)
-    log.lastOpenedAt ||= iso(row.lastOpenedAt || row.callbackOpen)
-    log.lastClickedAt ||= iso(row.lastClickedAt || row.callbackClick)
+    log.unsubscribedAt ||= iso(row.unsubscribedAt)
+    log.complainedAt ||= iso(row.complainedAt)
+    log.stopReason ||= row.stopReason || ''
+    log.firstOpenedAt ||= iso(row.firstOpenedAt || row.openedAt)
+    log.lastOpenedAt ||= iso(row.lastOpenedAt || row.openedAt)
+    log.lastClickedAt ||= iso(row.lastClickedAt || row.clickedAt)
     log.openCount = Math.max(log.openCount,row.openCount || 0,Number(Boolean(log.firstOpenedAt)))
     log.clickCount = Math.max(log.clickCount,row.clickCount || 0,Number(Boolean(log.lastClickedAt)))
     unique.set(key,log)
   }
-  return [...unique.values()].sort((a,b)=>b.sentAt.localeCompare(a.sentAt))
+  const compare=(a,b)=>a<b?-1:a>b?1:0
+  return [...unique.values()].sort((a,b)=>compare(b.sentAt,a.sentAt) ||
+    compare(a.messageId,b.messageId) || compare(a.to,b.to))
 }
 
 function engagement(logs) {
@@ -134,7 +156,8 @@ function engagement(logs) {
 
 function timeline(log) {
   return [['send',log.sentAt],['open',log.firstOpenedAt],['click',log.lastClickedAt],
-    ['reply',log.repliedAt],['bounce',log.bouncedAt]].filter(([,at])=>at)
+    ['reply',log.repliedAt],['bounce',log.bouncedAt],['unsubscribed',log.unsubscribedAt],
+    ['complained',log.complainedAt]].filter(([,at])=>at)
     .map(([eventType,occurredAt])=>({eventType,occurredAt,subject:log.subject}))
     .sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt))
 }
@@ -191,7 +214,7 @@ function outreachProfile(logs,query,progress) {
   if (!person) throw missing()
   const history=logs.filter(row=>(row.entityId || digest(row.to))===person.entityId &&
     (row.entityType==='unknown'?'customer':row.entityType)===person.entityType).reverse()
-  const labels={send:'已发送',reply:'已回复',bounce:'退信',open:'打开',click:'点击'}
+  const labels={send:'已发送',reply:'已回复',bounce:'退信',open:'打开',click:'点击',unsubscribed:'已退订',complained:'已投诉'}
   const events=history.flatMap(log=>timeline(log)).sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt))
   const replies=events.filter(e=>e.eventType==='reply' || e.eventType==='bounce')
   return {
@@ -321,6 +344,9 @@ const querySchema = z.object({
   view:z.enum(['thread','person']).optional(),scope:z.enum(['self','team']).default('self'),
   q:z.string().trim().max(200).default(''),
 }).strict()
+const logsQuerySchema = querySchema.extend({
+  offset:z.string().regex(/^\d+$/).default('0').transform(Number).refine(Number.isSafeInteger),
+})
 
 /** Authenticated reporting uses server-held identity, independent of which computer issued the request. */
 export function mailStatisticsRoutes(pool,{binding,source}={}) {
@@ -329,7 +355,7 @@ export function mailStatisticsRoutes(pool,{binding,source}={}) {
     try {
       const {actor,desktopPermissions:permissions} = res.locals
       const {report} = req.params
-      const query = querySchema.parse(req.query)
+      const query = (report==='logs' ? logsQuerySchema : querySchema).parse(req.query)
       const team = (report==='overview' || report==='profile') && query.scope==='team'
       if (team && !permissions.permissions['communication.read']?.includes('tenant')) {
         return res.status(403).json({message:'当前账号没有全公司邮件统计权限'})
@@ -343,7 +369,10 @@ export function mailStatisticsRoutes(pool,{binding,source}={}) {
         case 'reply-stats': return res.json(aggregateReplyStats(logs,query.days))
         case 'logs': {
           const filtered = query.entityType ? logs.filter(log=>log.entityType===query.entityType) : logs
-          return res.json({logs:filtered.slice(0,query.limit),total:filtered.length,totals:engagement(filtered)})
+          const page = filtered.slice(query.offset,query.offset+query.limit)
+          const nextOffset = query.offset+page.length
+          return res.json({logs:page,total:filtered.length,totals:engagement(filtered),
+            nextOffset:nextOffset<filtered.length ? nextOffset : undefined})
         }
         case 'detail': {
           const log = logs.find(row=>row.messageId===query.messageId)

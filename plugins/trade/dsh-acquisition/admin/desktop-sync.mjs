@@ -4,7 +4,7 @@ import { geeksendMessageId } from '../geeksend-sending.mjs'
 import { companyInboxRoutes, ensureCompanyInboxSchema } from './company-inbox.mjs'
 import { geeksendTaskOpenId } from '../geeksend-opens.mjs'
 
-import { ensureMailStatisticsSchema, mailFacts, mailStatisticsRoutes, runStats, writeMailStatistics } from './mail-statistics.mjs'
+import { deliveryEventTimes, ensureMailStatisticsSchema, mailFacts, mailStatisticsRoutes, runStats, writeMailStatistics } from './mail-statistics.mjs'
 
 const bad = (status, message) => Object.assign(new Error(message), { status })
 const handle = (fn) => (req, res, next) => fn(req, res, next).catch(next)
@@ -79,7 +79,11 @@ export async function ensureDesktopSyncSchema(db) {
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`)
 }
 
-/** Record Geeksend opens and stop signals under the tenant named by the authenticated callback. */
+/** Record the first callback per message and event. Address suppression also applies without a message ID.
+ * @param db Company database.
+ * @param tenant Company ID authenticated by the callback URL.
+ * @param input Provider callback fields.
+ */
 export async function recordDesktopMailEvent(db, tenant, input) {
   const payload = hookPayload.parse(input)
   const fields = payload.data || payload
@@ -87,17 +91,24 @@ export async function recordDesktopMailEvent(db, tenant, input) {
   const action = payload.event_action || fields.event_action || fields.type || payload.type
   if (object && object !== 'campaign_email') return
   if (!['opened', 'unsubscribed', 'complained', 'clicked', 'replied', 'bounced'].includes(action)) return
-  const recipient = email.parse(fields.to_email ?? fields.email ?? fields.recipient)
-  if (action === 'unsubscribed' || action === 'complained') {
+  const recipient = email.parse(fields.to_email ?? fields.email ?? fields.recipient ??
+    (action === 'replied' ? fields.from_email : undefined))
+  const stop = action === 'unsubscribed' || action === 'complained'
+  if (stop) {
+    // Keep the address blocked even if message attribution is missing or fails.
     await db.execute(`INSERT INTO trade_desktop_suppressions VALUES (?,?,?,UTC_TIMESTAMP(3))
       ON DUPLICATE KEY UPDATE reason=IF(reason='complained','complained',VALUES(reason))`, [tenant,recipient,action])
-    return
   }
   const task = fields.task_id
-  if (typeof task === 'number' && !Number.isSafeInteger(task)) throw bad(422, '任务编号必须使用字符串')
-  const key = task && /^[1-9][0-9]{0,31}$/.test(String(task))
+  if (!stop && typeof task === 'number' && !Number.isSafeInteger(task)) throw bad(422, '任务编号必须使用字符串')
+  const key = (typeof task === 'string' || Number.isSafeInteger(task)) && /^[1-9][0-9]{0,31}$/.test(String(task))
     ? geeksendTaskOpenId(String(task),recipient)
     : fields.flag && identifier.safeParse(fields.flag).success && geeksendMessageId(fields.flag,recipient)
+  if (stop) {
+    if (key) await db.execute(`INSERT INTO trade_mail_stop_signals VALUES (?,?,?,UTC_TIMESTAMP(3))
+      ON DUPLICATE KEY UPDATE occurred_at=occurred_at`,[tenant,key,action])
+    return
+  }
   if (!key) throw bad(422, '邮件事件缺少发件编号')
   if (action !== 'opened') {
     await db.execute(`INSERT INTO trade_mail_signals VALUES (?,?,?,UTC_TIMESTAMP(3))
@@ -218,9 +229,8 @@ export function desktopSyncRoutes(pool, key, history) {
     const actor=res.locals.actor
     const scope=[actor.teamId,actor.id]
     const [[sends],[progress]]=await Promise.all([
-      pool.execute(`SELECT s.message_id AS messageId,s.recipient,s.status,s.sent_at AS sentAt,s.bounced_at AS bouncedAt,
-        s.replied_at AS repliedAt,stop.reason AS stopReason,(SELECT MIN(o.opened_at) FROM trade_desktop_opens o
-          WHERE o.team_id=s.team_id AND o.event_key IN (s.open_key,s.task_key)) AS openedAt
+      pool.execute(`SELECT s.message_id AS messageId,s.recipient,s.status,s.sent_at AS sentAt,
+        stop.reason AS stopReason,${deliveryEventTimes}
         FROM trade_desktop_sends s
         LEFT JOIN trade_desktop_suppressions stop ON stop.team_id=s.team_id AND stop.recipient=s.recipient
         WHERE s.team_id=? AND s.owner_id=? ORDER BY s.sent_at DESC LIMIT 100`,scope),

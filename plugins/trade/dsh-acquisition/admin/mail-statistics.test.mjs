@@ -66,9 +66,19 @@ test('account statistics include all pages, merge callbacks and separate mailbox
     const sends=Array.from({length:205},(_,i)=>({id:'send-'+i,origin:'mail',requestId:'r'+i,
       messageId:geeksendMessageId('r'+i,recipient),recipient,customerId:'client',status:'sent',sentAt,
       facts:{...facts,sender:i===0?'other@example.test':sender}}))
-    for (const action of ['opened','opened','clicked','replied']) {
+    sends[0].taskId='884422001133556677'
+    sends[0].sentAt=new Date(now-120000).toISOString()
+    sends[1].sentAt=new Date(now-180000).toISOString()
+    for (const action of ['opened','opened','clicked']) {
       await recordDesktopMailEvent(db,teamId,{event_action:action,data:{flag:'r0',email:recipient}})
     }
+    await recordDesktopMailEvent(db,teamId,{event_action:'replied',data:{flag:'r0',from_email:recipient}})
+    const unsubscribe={event_object:'campaign_email',event_action:'unsubscribed',data:{flag:'r0',email:recipient}}
+    const complaint={event_action:'complained',data:{task_id:sends[0].taskId,to_email:recipient}}
+    await recordDesktopMailEvent(db,teamId,unsubscribe)
+    await recordDesktopMailEvent(db,teamId,complaint)
+    await recordDesktopMailEvent(db,randomUUID(),{...unsubscribe,data:{flag:'r1',email:recipient}})
+    await recordDesktopMailEvent(db,teamId,{...complaint,data:{flag:'r1',email:'other@example.test'}})
     for (let i=0;i<sends.length;i+=25) await api('records',{sends:sends.slice(i,i+25)})
     await api('records',{sends:[sends[0],{...sends[0],id:'repeat',origin:'acquisition'},
       {...sends[0],id:'failed',status:'failed',messageId:'not-sent'}]})
@@ -88,12 +98,48 @@ test('account statistics include all pages, merge callbacks and separate mailbox
     const list=await api('statistics/logs?limit=5')
     assert.equal(list.logs.length,5)
     assert.equal(list.totals.sent,205)
+    assert.equal(list.nextOffset,5)
+    const middle=await api('statistics/logs?limit=100&offset='+list.nextOffset)
+    assert.equal(middle.nextOffset,105)
+    const last=await api('statistics/logs?limit=100&offset='+middle.nextOffset)
+    assert.equal('nextOffset' in last,false)
+    assert.equal(last.total,205)
+    assert.deepEqual(last.totals,list.totals)
+    assert.deepEqual([...list.logs,...middle.logs,...last.logs].map(log=>log.messageId),
+      [sends[0].messageId,sends[1].messageId,...sends.slice(2).map(send=>send.messageId).sort()])
+    const past=await api('statistics/logs?offset=205')
+    assert.deepEqual(past.logs,[])
+    assert.equal('nextOffset' in past,false)
+    for(const value of ['-1','1.5','x','','9007199254740992'])await api('statistics/logs?offset='+value,null,400)
+    const [first,second]=list.logs
+    assert.equal(first.messageId,sends[0].messageId)
+    assert.equal(first.stopReason,'complained')
+    assert.equal(second.stopReason,'complained')
+    assert.equal(second.unsubscribedAt,'')
+    assert.equal(second.complainedAt,'')
+    assert.equal(new Date(first.unsubscribedAt).toISOString(),first.unsubscribedAt)
+    assert.equal(new Date(first.complainedAt).toISOString(),first.complainedAt)
+    await recordDesktopMailEvent(db,teamId,complaint)
+    await recordDesktopMailEvent(db,teamId,unsubscribe)
+    const state=(await api('state')).sends
+    const signal=state.find(row=>row.messageId===first.messageId)
+    assert.equal(signal.stopReason,'complained')
+    assert.equal(signal.unsubscribedAt,first.unsubscribedAt)
+    assert.equal(signal.complainedAt,first.complainedAt)
+    assert.equal(signal.openedAt,first.firstOpenedAt)
+    assert.equal(signal.clickedAt,first.lastClickedAt)
+    assert.equal(signal.repliedAt,first.repliedAt)
     const plan=await api('statistics/plan')
     assert.equal(plan.runs[0].status,'running')
     assert.equal(plan.runs[0].progress.sentSteps,2)
     assert.equal(plan.summary.sent,205)
     const detail=await api('statistics/detail?messageId='+encodeURIComponent(sends[0].messageId))
-    assert.equal(detail.touchpoints.length,4)
+    assert.equal(detail.log.unsubscribedAt,first.unsubscribedAt)
+    assert.equal(detail.log.complainedAt,first.complainedAt)
+    assert.deepEqual(detail.touchpoints.map(event=>event.eventType).sort(),
+      ['click','complained','open','reply','send','unsubscribed'])
+    const other=await api('statistics/detail?messageId='+encodeURIComponent(second.messageId))
+    assert.deepEqual(other.touchpoints.map(event=>event.eventType),['send'])
     assert.equal((await api('statistics/overview')).items[0].outboundCount,205)
     assert.equal((await api('statistics/profile?entityId=client&entityType=customer')).stats.outboundCount,205)
     const mailbox=hash(sender)

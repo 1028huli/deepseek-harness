@@ -62,7 +62,11 @@ pnpm dsh web --host 127.0.0.1 --port 3080 --no-open
 
 在本机 Web 客户端，点击公司行的「配置模型」会打开 Harness 自带的模型编辑器并预选该公司。「账号设置 → 我的模型」使用同一个编辑器管理当前账号的模型。「火山技能密钥」分别管理 Seedream 生图和 Seedance 生视频的密钥。HTTPS 网关按 [desktop-api-routes.mjs](desktop-api-routes.mjs) 放行密钥状态路径的 `GET`，以及两个技能密钥路径的 `PUT` 和 `DELETE`。
 
-在服务器私有的 `trade-admin/database.json` 中设置 `desktopSync` 为 `true`。通过 HTTPS 开放已有的 `/trade-admin/api/login`、`/trade-admin/api/account`、`/trade-admin/api/logout`，以及 `/trade-admin/api/desktop-sync/` 和 `/trade-admin/desktop-hooks/geeksend/`。客户端复用企业会话，同步数据按登录公司和员工隔离。公司管理员在 `/trade-admin/sync` 获取专属回调地址，并配置本公司 Geeksend 的打开、退订和投诉订阅。请把回调地址当作凭据保管。客户端通过本机 SMTP 发信，无法核对停发记录时暂停投递。重试同步记录不会重发邮件。
+在服务器私有的 `trade-admin/database.json` 中设置 `desktopSync` 为 `true`。通过 HTTPS 开放已有的 `/trade-admin/api/login`、`/trade-admin/api/account`、`/trade-admin/api/logout`，以及 `/trade-admin/api/desktop-sync/` 和 `/trade-admin/desktop-hooks/geeksend/`。客户端复用企业会话，同步数据按登录公司和员工隔离。客户端通过本机 SMTP 发信，无法核对停发记录时暂停投递。重试同步记录不会重发邮件。
+
+公司管理员在 `/trade-admin/sync` 获取本公司专属回调地址，在 Geeksend 的 `campaign_email` 下订阅打开、点击、退订、投诉和回复。请把回调地址当作凭据保管。服务器用原收件地址和 Geeksend 任务编号或 `flag` 关联发信记录。回调可先于发信记录到达，同一事件重复通知只保留首次接收时间。仅绑定邮箱无法让普通 SMTP 邮件获得 Geeksend 营销活动编号。
+
+退订或投诉会让全公司停止向该地址发信。`stopReason` 表示地址当前的停发原因，投诉优先。只有能关联到具体邮件的回调才会在该邮件的发信明细和时间线中显示退订或投诉时间。
 
 在本机企业客户端的 `/` 使用平台账号或公司账号登录。从 DSH 侧栏打开「管理后台」查看公司或员工，浏览器地址保持在首页。旧管理页书签会返回 `/`。平台账号可管理云端公司和员工，本机的会话和业务工具由绑定此安装目录的公司账号使用。在 HTTPS 网关放行 [desktop-api-routes.mjs](desktop-api-routes.mjs) 声明的管理路由，并为公司业务看板放行 `GET /trade-admin/api/business/dashboard`。公司服务器沿用原有的角色权限检查。此接口范围不包含知识库。
 
