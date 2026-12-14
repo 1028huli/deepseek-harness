@@ -8,7 +8,19 @@ It is built on an **everything-is-a-plugin** architecture and powered by [Cordis
 
 Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
 
-This fork includes native mail, lead acquisition, and customer management in the Web sidebar. Follow the [trade plugin installation guide](plugins/trade/README.md) to set up a local MySQL instance.
+This fork starts the company trade workspace at `http://127.0.0.1:23080/`. Sign in with an account issued by your administrator. The client connects to the company API without cloud database credentials.
+
+## Start the company workspace on macOS
+
+Install the [required tools](plugins/trade/README.md), then run these commands. If you already have the current checkout, run `pnpm start` from its root.
+
+```sh
+git clone https://github.com/1028huli/deepseek-harness.git
+cd deepseek-harness
+pnpm start
+```
+
+Open [the company sign-in page](http://127.0.0.1:23080/). The first launch installs dependencies, builds the plugins and initializes local storage. Each computer creates its own `~/.dsh-trade-client` directory.
 
 ## Developer preview
 
@@ -18,7 +30,7 @@ Review the [safety notice](SAFETY.md) before running the project.
 
 ## Run
 
-### Run from `npm`
+### Run upstream Harness from `npm`
 
 Install `Node.js`, then run:
 
@@ -30,7 +42,7 @@ The command starts the Web UI at `http://127.0.0.1:3080` by default and opens it
 
 ### Run from source
 
-To run from a repository checkout:
+For development on the upstream Harness repository:
 
 ```sh
 git clone https://github.com/deepseek-ai/deepseek-harness.git

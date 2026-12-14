@@ -3,20 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /deepseek-harness:
-  en: 473ecfce4e28fa0b
-  zh: 719c8c5ca696d0ef
+  en: b0105f002224af6e
+  zh: 61a264b4609b806c
+/deepseek-harness/start-the-company-workspace-on-macos:
+  en: 78f40b8a595a792a
+  zh: 6815e65ce72e7bcc
 /deepseek-harness/developer-preview:
   en: 4ef4d8a71ac143f0
   zh: 1bfc3149ba8e5543
 /deepseek-harness/run:
   en: 4e0248e4c6474fc6
   zh: eb2fb8d78c7d6bc0
-/deepseek-harness/run/run-from-npm:
-  en: e22005cd42e6cbad
-  zh: 0f536f4208df1d60
+/deepseek-harness/run/run-upstream-harness-from-npm:
+  en: 13d6302cc108fb28
+  zh: c7523ac40fbe78bd
 /deepseek-harness/run/run-from-source:
-  en: 819e3f7c144d0d64
-  zh: de815f040975dba7
+  en: b450ca29538480a9
+  zh: 9bf47684fec15869
 /deepseek-harness/community-and-support:
   en: 20acf6451fdc869b
   zh: d06246dd019ecef7

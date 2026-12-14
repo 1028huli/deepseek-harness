@@ -82,6 +82,10 @@ Package groups: [packages/README.md](packages/README.md). [Experimental status](
 
 ## Commands
 
+**默认启动企业工作台。** 用户要求启动项目、Web或重启时，使用项目支持的Node版本（本机可用`nvm use 24.22.3`），运行`pnpm start`（即`pnpm run start:company-web`）。仅使用[23080根地址](http://127.0.0.1:23080/)，按[仓库配置](plugins/trade/setup/company-web.json)走云端API。复用已有企业实例和数据目录，默认用`~/.dsh-trade-client`。
+
+除非用户明确要求测试环境，禁止改用3080、演示库、临时配置或直接运行`pnpm dsh web`、`start:web`、`make web`。启动失败时排查原入口。验收公司登录页或带左侧栏的对话工作台，管理后台在侧栏内打开，地址栏保持根路径。
+
 ```sh
 pnpm install            # node ^24.22.3 || >=26.13.1
 pnpm run clean           # remove build outputs and safe residue from deleted packages
@@ -104,8 +108,8 @@ pnpm run test:docs      # quick documentation checks (no build; doc-quick aggreg
 pnpm run website:build  # VitePress build (doubles as dead-link check)
 pnpm dsh --profile headless "task"  # run one task from source (needs DEEPSEEK_API_KEY)
 pnpm run demo:ptc -- "task"  # headless PTC mode run (needs key)
-pnpm run dev:web | dev:desktop  # build:artifacts, then launch; Web also rebuilds client bundles on edits. start:web | start:desktop skip the build
-make web|dev-web|desktop|dev-desktop|build  # the same commands; ARGS='--no-open' forwards options
+pnpm run dev:web | dev:desktop  # build, launch; dev:web watches edits
+make web|dev-web|desktop|dev-desktop|build  # generic targets
 ```
 
 ### Host sandbox failures

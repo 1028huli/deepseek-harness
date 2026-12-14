@@ -3,14 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write plugins/trade/README.md
 /install-the-trade-workspace-plugins:
-  en: 475a2e84fc088982
-  zh: 2b727c197da770db
-/install-the-trade-workspace-plugins/first-installation:
-  en: 65451bd9626caa96
-  zh: bfbaf556e13f558f
+  en: 2134ee9124a4bd6c
+  zh: 9017dd6a3e9112f5
+/install-the-trade-workspace-plugins/prerequisites:
+  en: a2ec0a044201a954
+  zh: e7563ef0430f3ab5
 /install-the-trade-workspace-plugins/company-web-installation:
-  en: 65616f6be8ec6afe
-  zh: 6b802630e6f09ce1
+  en: 8791d5d54ab9b814
+  zh: fb2ff29c30e80218
+/install-the-trade-workspace-plugins/local-standalone-installation:
+  en: 2a10acf704352ecf
+  zh: 334474193e9ca728
 /install-the-trade-workspace-plugins/apple-silicon-company-test-build:
   en: d1b772871c064c1d
   zh: ff564b97f774779d
@@ -21,8 +24,8 @@
   en: 747bd9b4e54aa4af
   zh: 30c41e3dea842b40
 /install-the-trade-workspace-plugins/data-and-ports:
-  en: 5626d6d162fa8275
-  zh: 74d98aa7adfcccc4
+  en: f10f4b46729a31f6
+  zh: c462ee2abf9acdbe
 /install-the-trade-workspace-plugins/source-and-licenses:
   en: 5dcf08ab4d2a83ca
   zh: 82a4c37f0c350d29

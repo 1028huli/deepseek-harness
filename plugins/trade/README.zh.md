@@ -2,11 +2,27 @@
 
 [English](README.md) | 中文
 
-安装后，Harness 侧边栏会出现「业务看板」「邮件中心」「自动化获客」「客户管理」。每位使用者从自己的空数据库开始。
+默认运行 `pnpm start` 启动企业 Web，打开 `http://127.0.0.1:23080/`。使用公司账号登录后，工作台通过 API 访问云端数据，从左侧栏进入「管理后台」。
 
-## 首次安装
+## 运行环境
 
 以下命令在 macOS 上验证过。准备 Git、Python 3.9 或更新版本、MySQL 服务端和命令行客户端（已测试 MySQL 9.6），以及符合项目要求的 Node.js 和 pnpm。Node.js 使用 24 系列的 24.22.3 或更新版本，或 26.13.1 及以上；pnpm 使用 11.28.5。确保终端可以执行 `node`、`npm`、`pnpm`、`mysqld` 和 `mysql`。
+
+## 企业 Web 安装
+
+```sh
+git clone https://github.com/1028huli/deepseek-harness.git
+cd deepseek-harness
+pnpm start
+```
+
+打开[公司登录页](http://127.0.0.1:23080/)，用后台开通的账号和密码登录。平台管理员在「管理后台 → 公司管理」开通公司并指定公司管理员。公司管理员可以在本公司的「员工管理」添加员工。客户端通过[仓库配置](setup/company-web.json)中的 HTTPS 接口验证账号并按权限读取业务数据，无需填写云数据库凭据。
+
+首次运行会安装依赖、构建插件、初始化本机 MySQL 并自动创建 `~/.dsh-trade-client`。这个目录保存本机凭据、公司会话和本机数据，请勿把它放进仓库或复制给其他用户。后续启动仍用 `pnpm start`，已有当前版本构建产物时可以用 `pnpm start --skip-build`。
+
+首次登录会将数据目录绑定到该公司账号，另一个账号使用独立数据目录。发信、正文、附件和本机统计保存在 Mac 上。邮箱绑定、收件列表和已读状态通过公司接口共享，发信记录、营销进度、打开和退订等事件也通过该接口同步。邮箱授权码保存在各自的 Mac 上，需要查看正文时，在这台 Mac 配置邮箱并同步收件。打开 `/trade-admin/sync` 查看同步状态。
+
+## 本机独立安装
 
 ```sh
 git clone https://github.com/1028huli/deepseek-harness.git
@@ -18,20 +34,6 @@ pnpm dsh web
 ```
 
 打开启动时给出的本机登录链接。第一次打开会看到预览版说明。点击「继续」后，如果只想先看插件，可以点「添加 API Key」再选「稍后配置」。安装器会编译插件、初始化本机 MySQL、创建数据库账号、配对获客执行器，并把插件注册到 Web 配置。需要企业和员工账号登录、使用共享知识库时，在安装命令后加上 `--company-admin`。日常启动只需在同一仓库目录执行 `pnpm dsh web`。插件按目录注册，安装后请保留这个目录。
-
-## 企业 Web 安装
-
-在 macOS 上准备好上面列出的工具后，启动企业 Web 客户端。
-
-```sh
-git clone --branch feature/customer-management-geeksend --single-branch https://github.com/1028huli/deepseek-harness.git
-cd deepseek-harness
-pnpm run start:company-web
-```
-
-打开 `http://127.0.0.1:23080/`，使用管理员开通的公司账号登录。API 地址、端口和插件清单由仓库的[企业 Web 配置](setup/company-web.json)提供。首次启动会安装仓库依赖并初始化本机 MySQL，数据库凭据和登录会话保存在 `~/.dsh-trade-client`。如果已经使用自定义数据目录，把 `DSH_HOME` 指向原目录即可继续使用。已有构建产物时，可运行 `pnpm run start:company-web --skip-build`。
-
-首次登录会将数据目录绑定到该公司账号，另一个账号使用独立数据目录。发信、正文、附件和本机统计保存在 Mac 上。邮箱绑定、收件列表和已读状态通过公司接口共享，发信记录、营销进度、打开和退订等事件也通过该接口同步。邮箱授权码保存在各自的 Mac 上，需要查看正文时，在这台 Mac 配置邮箱并同步收件。打开 `/trade-admin/sync` 查看同步状态。
 
 ## 构建 Apple Silicon 企业测试包
 
@@ -74,14 +76,14 @@ pnpm run package:desktop:win:x64:unsigned
 
 ## 数据目录与端口
 
-默认数据目录是 `~/.dsh`。`acquisition/service/mysql` 保存专用 MySQL 实例的数据，包括 `acquisition` 和 `mail_center` 两个数据库。`trade-install` 以及两个插件各自的 `service` 目录保存安装时生成的本机凭据。备份时请同时保管数据库和配置密钥。
+企业 Web 默认使用 `~/.dsh-trade-client`，本机独立安装默认使用 `~/.dsh`。`acquisition/service/mysql` 保存专用 MySQL 实例的数据，包括 `acquisition` 和 `mail_center` 两个数据库。`trade-install` 以及两个插件各自的 `service` 目录保存安装时生成的本机凭据。备份时请同时保管数据库和配置密钥。
 
-安装器使用五个回环端口，依次是 MySQL（33318）、获客服务（5290）、邮件服务（5291）、浏览器服务（8942）和浏览器调试（8943）。如果这台电脑已经有一套工作台，可以在另一个克隆目录中设置独立的数据目录和端口，在同一个终端安装并启动第二套：
+安装器使用五个回环端口，依次是 MySQL（33318）、获客服务（5290）、邮件服务（5291）、浏览器服务（8942）和浏览器调试（8943）。如需为本机独立安装指定其他端口，可在独立的数据目录中执行以下命令。
 
 ```sh
 export DSH_HOME="$HOME/.dsh-trade-demo"
 python3 plugins/trade/setup/install.py --ports 34918 25990 25991 28942 28943
-pnpm dsh web --host 127.0.0.1 --port 23080
+pnpm dsh web --host 127.0.0.1 --port 3080
 ```
 
 对同一套安装重复执行安装命令会保留原有凭据和数据。若首次安装检测到旧版插件数据，安装器会停下来；可用上面的独立目录方式试用。

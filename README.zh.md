@@ -8,7 +8,19 @@ DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的�
 
 文档：[https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
 
-本 fork 提供侧边栏邮件中心、自动化获客和客户管理。首次使用请按[外贸插件安装指南](plugins/trade/README.zh.md)创建本机 MySQL 数据库并启用插件。
+本仓库默认启动企业外贸工作台，地址为 `http://127.0.0.1:23080/`。请使用管理员在后台开通的公司账号登录。客户端通过公司 API 访问云端数据，无需配置云数据库账号和密码。
+
+## 在 macOS 上启动企业工作台
+
+准备好[所需工具](plugins/trade/README.zh.md)后，执行以下命令。如果已经拉取最新代码，直接在仓库根目录运行 `pnpm start`。
+
+```sh
+git clone https://github.com/1028huli/deepseek-harness.git
+cd deepseek-harness
+pnpm start
+```
+
+打开[公司登录页](http://127.0.0.1:23080/)。首次启动会自动安装依赖、构建插件并初始化本机存储。每台电脑自动创建自己的 `~/.dsh-trade-client` 目录。
 
 ## 开发者预览
 
@@ -20,7 +32,7 @@ DeepSeek Harness 处于 _开发者预览_ 阶段，正在快速迭代。**未来
 
 ## 运行
 
-### 通过 `npm` 运行
+### 通过 `npm` 运行上游 Harness
 
 安装 `Node.js`，然后运行：
 
@@ -34,7 +46,7 @@ npx @deepseek-ai/dsh web
 
 ### 从源码运行
 
-如需从仓库源码运行：
+如需基于上游 Harness 仓库做开发，执行以下命令。
 
 ```sh
 git clone https://github.com/deepseek-ai/deepseek-harness.git

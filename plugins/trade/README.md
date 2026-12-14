@@ -2,11 +2,27 @@
 
 English | [中文](README.zh.md)
 
-Installation adds Business dashboard, Mail center, Customer acquisition, and Customers to the Harness sidebar. Each installation starts with its own empty databases.
+Run `pnpm start` for Company Web at `http://127.0.0.1:23080/`. Sign in with a company account to access cloud data through the API and open Administration from the Harness sidebar.
 
-## First installation
+## Prerequisites
 
 These commands have been tested on macOS. Install Git, Python 3.9 or newer, the MySQL server and command-line client (tested with MySQL 9.6), and the Node.js and pnpm versions supported by Harness. Use Node.js 24.22.3 or later in the 24.x line, or 26.13.1 or later, and pnpm 11.28.5. Make sure your shell can find `node`, `npm`, `pnpm`, `mysqld`, and `mysql`.
+
+## Company Web installation
+
+```sh
+git clone https://github.com/1028huli/deepseek-harness.git
+cd deepseek-harness
+pnpm start
+```
+
+Open [company sign-in](http://127.0.0.1:23080/) and enter the credentials issued by your administrator. Platform administrators open Administration → Company management to create a company and assign a company administrator. Company administrators can add employees in Employee management. The client uses the HTTPS API in the [repository settings](setup/company-web.json) to verify accounts and access authorized business data without cloud database credentials.
+
+The first launch installs dependencies, builds the plugins, initializes local MySQL and creates `~/.dsh-trade-client`. This directory holds private local credentials, company sessions and local data. Keep it outside the repository and private to this installation. Use `pnpm start` on subsequent launches or `pnpm start --skip-build` to reuse the current build.
+
+The first login binds the data directory to the company account. Use a separate directory for another account. Sending, message bodies, attachments, and local statistics stay on the Mac. Mailbox bindings, incoming message headers, and read status are shared through the company API, along with send records, marketing progress, and provider open and stop signals. Mailbox passwords stay on each Mac. Configure the mailbox on a Mac to download its message bodies there. Open `/trade-admin/sync` to view synchronization status.
+
+## Local standalone installation
 
 ```sh
 git clone https://github.com/1028huli/deepseek-harness.git
@@ -18,20 +34,6 @@ pnpm dsh web
 ```
 
 Open the local sign-in link issued at launch. At the first-run preview notice, click Continue. To explore the plugins before configuring a model, choose Add API key and then Configure later. The installer builds the plugins, starts a dedicated local MySQL instance, provisions the database accounts, pairs the acquisition runner, and registers the plugins in the Web profile. To enable company and employee sign-in and the shared Knowledge base, run the installer with `--company-admin`. For subsequent launches, run `pnpm dsh web` from the same checkout. Keep the checkout in place because the profile links to its plugin directories.
-
-## Company Web installation
-
-Use the prerequisites above on a Mac, then start the company Web client.
-
-```sh
-git clone --branch feature/customer-management-geeksend --single-branch https://github.com/1028huli/deepseek-harness.git
-cd deepseek-harness
-pnpm run start:company-web
-```
-
-Open `http://127.0.0.1:23080/` and sign in with the company account issued by your administrator. The repository's [company Web settings](setup/company-web.json) supply the API origin, port, and plugins. The first start installs repository dependencies and initializes local MySQL and stores its credentials and company sessions under `~/.dsh-trade-client`. Set `DSH_HOME` to the existing data directory if you already use a custom path. Run `pnpm run start:company-web --skip-build` to reuse existing build artifacts.
-
-The first login binds the data directory to the company account. Use a separate directory for another account. Sending, message bodies, attachments, and local statistics stay on the Mac. Mailbox bindings, incoming message headers, and read status are shared through the company API, along with send records, marketing progress, and provider open and stop signals. Mailbox passwords stay on each Mac. Configure the mailbox on a Mac to download its message bodies there. Open `/trade-admin/sync` to view synchronization status.
 
 ## Apple Silicon company test build
 
@@ -74,14 +76,14 @@ The builder writes an internal test EXE in the [Windows target's unsigned output
 
 ## Data and ports
 
-The default data directory is `~/.dsh`. The dedicated MySQL instance under `acquisition/service/mysql` stores the `acquisition` and `mail_center` databases. The `trade-install` directory and the two plugin `service` directories contain locally generated credentials. Back up the database and its configuration keys together.
+Company Web defaults to `~/.dsh-trade-client`. Standalone installations default to `~/.dsh`. The dedicated MySQL instance under `acquisition/service/mysql` stores the `acquisition` and `mail_center` databases. The `trade-install` directory and the two plugin `service` directories contain locally generated credentials. Back up the database and its configuration keys together.
 
-The installer uses five loopback ports, in order, for MySQL (33318), acquisition (5290), mail (5291), the browser service (8942), and browser debugging (8943). To test a second installation on the same machine, use another checkout, select a separate data directory and ports, and launch in that shell.
+The installer uses five loopback ports, in order, for MySQL (33318), acquisition (5290), mail (5291), the browser service (8942), and browser debugging (8943). To select other ports for a standalone installation, use a separate data directory.
 
 ```sh
 export DSH_HOME="$HOME/.dsh-trade-demo"
 python3 plugins/trade/setup/install.py --ports 34918 25990 25991 28942 28943
-pnpm dsh web --host 127.0.0.1 --port 23080
+pnpm dsh web --host 127.0.0.1 --port 3080
 ```
 
 Rerunning the installer preserves existing credentials and data. If a first installation encounters data from a legacy installation, it stops. Use the separate directory above to try the plugins alongside it.
