@@ -540,7 +540,7 @@ export async function apply(ctx) {
   app.use(api + '/companies/:company/ark-keys', arkKeys)
   app.use(api, modelRoutes(pool, encryptionKey))
   app.use(api + '/knowledge', knowledge.router)
-  if (desktopSync) app.use(api + '/desktop-sync', desktopSyncRoutes(pool, encryptionKey))
+  if (desktopSync) app.use(api + '/desktop-sync', desktopSyncRoutes(pool, encryptionKey, {binding:dashboardBinding,source:()=>ctx.get('tradeDashboardSource')}))
   function operations(res) {
     if (res.locals.actor.role === 'super_admin') throw bad(403, '请使用企业或员工账号访问经营看板')
     const service = ctx.get('tradeOperations')

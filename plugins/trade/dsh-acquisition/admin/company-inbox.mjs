@@ -2,7 +2,7 @@ import { express, z } from './runtime.mjs'
 import { createHash } from 'node:crypto'
 
 const key = z.string().regex(/^[a-f0-9]{64}$/)
-const folders = ['inbox', 'trash', 'junk', 'drafts', 'other']
+const folders = ['sent', 'inbox', 'trash', 'junk', 'drafts', 'other']
 const mailbox = z.object({
   key, email: z.string().email().max(200), label: z.string().max(120),
   fromName: z.string().max(120), syncEnabled: z.boolean(),
@@ -13,6 +13,10 @@ const header = z.object({
   fromAddress: z.string().max(200), fromName: z.string().max(200),
   sentAt: z.string().datetime().nullable(), hasAttachments: z.boolean(),
   readAt: z.string().datetime().nullable(),
+  link: z.object({
+    recipient:z.string().max(254),threadKey:key.nullable(),messageKey:key.nullable(),
+    entityType:z.enum(['customer','lead','']),entityId:z.string().max(80),
+  }).strict().optional(),
 }).strict()
 const batch = z.object({
   mailboxes: z.array(mailbox).max(30).default([]),
@@ -21,16 +25,22 @@ const batch = z.object({
 }).strict()
 const listQuery = z.object({
   mailbox: key.optional(), folder: z.enum([...folders, 'all']).default('inbox'),
+  direction:z.enum(['inbound']).optional(),
   q: z.string().max(200).default(''), limit: z.coerce.number().int().min(1).max(100).default(40),
   offset: z.coerce.number().int().min(0).max(100000).default(0), focus: key.optional(),
 })
 const handle = fn => (req,res,next) => fn(req,res).catch(next)
 const scope = ({ actor }) => [actor.teamId, actor.id]
 const mailboxFields = 'b.mailbox_key AS `key`,b.email,b.label,b.from_name AS fromName,b.sync_enabled AS syncEnabled,b.sync_minutes AS syncIntervalMinutes'
-const headerFields = 'm.mail_key AS `key`,m.mailbox_key AS mailbox,m.folder,m.subject,m.from_address AS fromAddress,m.from_name AS fromName,m.sent_at AS sentAt,m.has_attachments AS hasAttachments,m.read_at AS readAt'
+const headerFields = 'm.mail_key AS `key`,m.mailbox_key AS mailbox,m.folder,m.subject,m.from_address AS fromAddress,m.from_name AS fromName,m.sent_at AS sentAt,m.has_attachments AS hasAttachments,m.read_at AS readAt,(SELECT l.recipient FROM trade_mail_links l WHERE l.team_id=m.team_id AND l.owner_id=m.owner_id AND l.mail_key=m.mail_key) AS recipient'
 
 /** Create company-scoped tables for bindings and incoming message headers. */
 export async function ensureCompanyInboxSchema(pool) {
+  await pool.query(`CREATE TABLE IF NOT EXISTS trade_mail_links (
+    team_id VARCHAR(64) NOT NULL,owner_id VARCHAR(64) NOT NULL,mail_key CHAR(64) NOT NULL,
+    recipient VARCHAR(254) NOT NULL,thread_key CHAR(64),message_key CHAR(64),entity_type VARCHAR(16),entity_id VARCHAR(80),
+    PRIMARY KEY (team_id,owner_id,mail_key)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`)
   await pool.query(`CREATE TABLE IF NOT EXISTS trade_inbox_bindings (
     team_id VARCHAR(64) NOT NULL, owner_id VARCHAR(64) NOT NULL, mailbox_key CHAR(64) NOT NULL,
     email VARCHAR(200) NOT NULL, label VARCHAR(120) NOT NULL, from_name VARCHAR(120) NOT NULL,
@@ -71,6 +81,13 @@ export function companyInboxRoutes(pool) {
             from_name=VALUES(from_name),sent_at=VALUES(sent_at),has_attachments=VALUES(has_attachments)`,
         [row.key,row.folder,row.subject,row.fromAddress,row.fromName,row.sentAt && new Date(row.sentAt),
           row.hasAttachments,row.readAt && new Date(row.readAt),...owner,row.mailbox])
+        if (row.link) {
+          const link=row.link
+          await db.execute(`INSERT INTO trade_mail_links VALUES (?,?,?,?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE recipient=VALUES(recipient),thread_key=VALUES(thread_key),
+              message_key=VALUES(message_key),entity_type=VALUES(entity_type),entity_id=VALUES(entity_id)`,
+          [...owner,row.key,link.recipient,link.threadKey,link.messageKey,link.entityType,link.entityId])
+        }
       }
       await db.commit()
     } catch (error) {
@@ -92,7 +109,7 @@ export function companyInboxRoutes(pool) {
     const {mailbox: box} = listQuery.parse(req.query)
     const owner = scope(res.locals)
     const [counts] = await pool.execute(`SELECT folder AS kind,COUNT(*) AS total,
-      COUNT(IF(read_at IS NULL,1,NULL)) AS unread FROM trade_inbox_headers
+      COUNT(IF(folder<>'sent' AND read_at IS NULL,1,NULL)) AS unread FROM trade_inbox_headers
       WHERE team_id=? AND owner_id=? ${box ? 'AND mailbox_key=?' : ''} GROUP BY folder`,box ? [...owner,box] : owner)
     res.json({folders:counts})
   }))
@@ -103,6 +120,7 @@ export function companyInboxRoutes(pool) {
     const params = [...owner]
     if (filters.mailbox) { clauses.push('m.mailbox_key=?'); params.push(filters.mailbox) }
     if (filters.folder !== 'all') { clauses.push('m.folder=?'); params.push(filters.folder) }
+    if (filters.direction==='inbound') clauses.push("m.folder<>'sent'")
     if (filters.q) {
       clauses.push('(m.subject LIKE ? OR m.from_name LIKE ? OR m.from_address LIKE ?)')
       const pattern = '%' + filters.q.replace(/[\\%_]/g, value => '\\'+value) + '%'

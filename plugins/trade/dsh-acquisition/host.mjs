@@ -1,3 +1,4 @@
+import { historicalDeliveries } from './mail-ledger.mjs'
 import { forwardCompanyWorkbench } from './company-workbench.mjs'
 import { localService } from './service.mjs'
 import { readFileSync, createReadStream, statSync } from 'node:fs'
@@ -67,6 +68,10 @@ export function apply(ctx, options={}) {
     return withWritingReply(customer,mail?.readWritingReplies && ((addresses,at)=>mail.readWritingReplies(owner,team,mailboxId,addresses,at)))
   }
   ctx.effect(() => ctx.provide('tradeDashboardSource', {
+    async mailHistory(sourceOwner,sourceTeam,since) {
+      if (sourceOwner!==owner || sourceTeam!==team) return []
+      return historicalDeliveries(pool,opensPool,owner,team,since)
+    },
     async workbench(sourceOwner,sourceTeam,path,method,search,body,headers,signal) {
       if (sourceOwner!==owner || sourceTeam!==team) return null
       await service.ready()

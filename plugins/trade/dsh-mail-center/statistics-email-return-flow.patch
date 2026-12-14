@@ -1,0 +1,29 @@
+--- a/src/modules/email-return-flow.ts
++++ b/src/modules/email-return-flow.ts
+@@ -258,13 +258,13 @@
+   try {
+     const qsParam = emailReturnFlowFilter && emailReturnFlowFilter !== "all" ? `?entityType=${encodeURIComponent(emailReturnFlowFilter)}` : "";
+-    const result = await api<{ logs: EmailReturnFlowLog[]; total: number }>(`/api/outbound-emails${qsParam}`);
++    const result = await api<{ logs: EmailReturnFlowLog[]; total: number; totals?: Pick<ReplyStatsRow, "opened" | "clicked" | "replied" | "bounced"> }>(`/api/outbound-emails${qsParam}`);
+     const logs = result.logs || [];
+-    const opened = logs.filter((l) => (l.openCount || 0) > 0).length;
+-    const clicked = logs.filter((l) => (l.clickCount || 0) > 0).length;
+-    const replied = logs.filter((l) => l.repliedAt).length;
+-    const bounced = logs.filter((l) => l.bouncedAt).length;
++    const opened = result.totals?.opened ?? logs.filter((l) => (l.openCount || 0) > 0).length;
++    const clicked = result.totals?.clicked ?? logs.filter((l) => (l.clickCount || 0) > 0).length;
++    const replied = result.totals?.replied ?? logs.filter((l) => l.repliedAt).length;
++    const bounced = result.totals?.bounced ?? logs.filter((l) => l.bouncedAt).length;
+     if (stats) {
+       stats.innerHTML = `
+-        <div class="erf-kpi"><div class="lab">已发送</div><div class="v">${logs.length}</div></div>
++        <div class="erf-kpi"><div class="lab">已发送</div><div class="v">${result.total}</div></div>
+         <div class="erf-kpi"><div class="lab">打开信号</div><div class="v open">${opened}</div></div>
+         <div class="erf-kpi"><div class="lab">点击信号</div><div class="v click">${clicked}</div></div>
+@@ -305,4 +305,6 @@
+     });
+   } catch (error) {
++    if (stats) stats.textContent = "";
++    if (count) count.textContent = "";
+     if (list) list.innerHTML = `<div class="email-return-empty">加载失败：${escapeHtml(error instanceof Error ? error.message : "未知错误")}</div>`;
+   }

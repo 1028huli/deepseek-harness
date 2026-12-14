@@ -20,7 +20,7 @@ Open [company sign-in](http://127.0.0.1:23080/) and enter the credentials issued
 
 The first launch installs dependencies, builds the plugins, initializes local MySQL and creates `~/.dsh-trade-client`. This directory holds private local credentials, company sessions and local data. Keep it outside the repository and private to this installation. Use `pnpm start` on subsequent launches or `pnpm start --skip-build` to reuse the current build.
 
-The first login binds the data directory to the company account. Use a separate directory for another account. Sending, message bodies, attachments, and local statistics stay on the Mac. Mailbox bindings, incoming message headers, and read status are shared through the company API, along with send records, marketing progress, and provider open and stop signals. Mailbox passwords stay on each Mac. Configure the mailbox on a Mac to download its message bodies there. Open `/trade-admin/sync` to view synchronization status.
+The first login binds the data directory to the company account. Use a separate directory for another account. Sending, message bodies, attachments, drafts and AI conversation history stay on the Mac. The company API shares mailbox bindings, headers, read status, delivery records, marketing progress and provider events. [Mail statistics](dsh-mail-center/README.md) come from the company API. Mailbox passwords stay on each Mac. Configure the mailbox on a Mac to download its message bodies there. Open `/trade-admin/sync` to view synchronization status.
 
 ## Local standalone installation
 

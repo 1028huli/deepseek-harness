@@ -1,0 +1,109 @@
+--- a/src/modules/outreach.ts
++++ b/src/modules/outreach.ts
+@@ -58,5 +58,12 @@
+ }
+
++interface CloudRunProgress {
++  sentSteps: number; pendingSteps: number; failedSteps?: number; skipped: number; converted: number;
++}
++
+ export interface OutreachBatchView {
++  cloudOnly?: boolean;
++  awaitingSync?: boolean;
++  cloudProgress?: CloudRunProgress;
+   id: string;
+   status: string;
+@@ -188,4 +195,6 @@
+ const EMPTY_ENGAGEMENT_VIEW: OutreachEngagementView = { sent: 0, opened: 0, clicked: 0, replied: 0, bounced: 0, openRate: 0 };
+ interface OutreachPlanView {
++  cloudOnly?: boolean;
++  awaitingSync?: boolean;
+   id: string;
+   name: string;
+@@ -247,6 +256,9 @@
+     renderOutreachPlans();
+     renderOutreachEngagementStrip();
+-  } catch {
+-    // 方案加载失败不阻塞批次区域
++  } catch (error) {
++    const list = qs<HTMLElement>("#outreachPlanList");
++    if (list) list.textContent = error instanceof Error ? error.message : "方案统计加载失败";
++    outreachPlanEngagement = { ...EMPTY_ENGAGEMENT_VIEW };
++    renderOutreachEngagementStrip();
+   } finally {
+     scheduleOutreachPlanPolling();
+@@ -376,4 +388,12 @@
+ }
+
++function renderCloudRun(name: string, progress: CloudRunProgress, engagement?: OutreachEngagementView) {
++  return `<div class="ob-plan-card">
++    <div class="ob-plan-head"><b>${escapeHtml(name)}</b><span>云端统计</span></div>
++    <div class="ob-plan-meta">已发 ${progress.sentSteps} 封 · 待发 ${progress.pendingSteps} 封 · 失败 ${progress.failedSteps ?? 0} 封 · 跳过 ${progress.skipped} 人 ${outreachEngagementBadges(engagement)}</div>
++    <div class="ob-plan-status">请在原发信设备上管理任务</div>
++  </div>`;
++}
++
+ function renderOutreachPlans() {
+   const listBox = qs<HTMLElement>("#outreachPlanList");
+@@ -393,4 +413,5 @@
+     const meta = OUTREACH_PLAN_STATUS_META[plan.status] || { label: plan.status, tone: "gray" };
+     const progress = plan.progress;
++    if (plan.cloudOnly) return renderCloudRun(plan.name, progress, plan.engagement);
+     const scope = plan.target.mode === "manual"
+       ? `手动名单 ${plan.target.entries?.length || 0} 人${plan.steps?.length ? ` · 自定义内容 ${plan.steps.length} 步` : ""}`
+@@ -412,6 +433,6 @@
+       <div class="ob-plan-head">${badge(meta.label, meta.tone)}<b>${escapeHtml(plan.name)}</b>${nextRun}</div>
+       <div class="ob-plan-meta"><span>${scope}</span><span>${rhythm}</span></div>
+-      ${outreachPlanProgressTrack(progress)}
+-      <div class="ob-plan-meta"><span>${counts}</span>${outreachEngagementBadges(plan.engagement)}</div>
++      ${plan.awaitingSync ? "" : outreachPlanProgressTrack(progress)}
++      <div class="ob-plan-meta"><span>${plan.awaitingSync ? "等待同步到云端" : counts}</span>${outreachEngagementBadges(plan.engagement)}</div>
+       <div class="ob-plan-status">${escapeHtml(plan.pauseReason || plan.lastMessage || "—")}</div>
+       <footer style="display:flex;gap:6px;flex-wrap:wrap">${actions.join("")}</footer>
+@@ -1132,4 +1153,6 @@
+     renderOutreachJourneyPage();
+   } catch (error) {
++    outreachJourneyOverview = null;
++    renderOutreachJourneyPage();
+     if (body) body.innerHTML = `<tr><td colspan="8" style="padding:22px;text-align:center;color:#b03a3a">${escapeHtml(error instanceof Error ? error.message : "发信明细加载失败")}</td></tr>`;
+   }
+@@ -1286,5 +1309,5 @@
+   try {
+     const view = await api<OutreachJourneyView>(
+-      `/api/outreach-journey?entityType=${encodeURIComponent(entityType)}&entityId=${encodeURIComponent(entityId)}`
++      `/api/outreach-journey?entityType=${encodeURIComponent(entityType)}&entityId=${encodeURIComponent(entityId)}${backView === "outreach-journey" && outreachJourneyScope === "team" ? "&scope=team" : ""}`
+     );
+     outreachJourneyDetail = view;
+@@ -1625,5 +1648,8 @@
+     renderOutreachEngagementStrip();
+   } catch (error) {
+-    toast(error instanceof Error ? error.message : "发信批次加载失败", "error");
++    const list = qs<HTMLElement>("#outreachBatchList");
++    if (list) list.textContent = error instanceof Error ? error.message : "发信批次加载失败";
++    outreachBatchEngagement = { ...EMPTY_ENGAGEMENT_VIEW };
++    renderOutreachEngagementStrip();
+   }
+ }
+@@ -1631,4 +1657,6 @@
+ /** 批次内各步骤的发送进度统计 */
+ function outreachBatchProgress(batch: OutreachBatchView) {
++  const progress = batch.cloudProgress;
++  if (progress) return { sent: progress.sentSteps, failed: progress.failedSteps ?? 0, pending: progress.pendingSteps };
+   let sent = 0, failed = 0, pending = 0;
+   for (const item of batch.items) {
+@@ -1790,12 +1818,13 @@
+
+ function renderOutreachBatchCard(batch: OutreachBatchView, index: number): string {
++  if (batch.cloudOnly && batch.cloudProgress) return renderCloudRun("发信批次 " + batch.id, batch.cloudProgress, batch.engagement);
+   const meta = OUTREACH_BATCH_STATUS_META[batch.status] || { label: batch.status, tone: "gray" };
+   const progress = outreachBatchProgress(batch);
+   const letters = outreachBatchLetterProgress(batch);
+   const nextAt = batch.status === "approved" ? outreachBatchNextSendAt(batch) : "";
+-  const converted = batch.items.filter((item) => item.convertedLeadId).length;
++  const converted = batch.cloudProgress?.converted ?? batch.items.filter((item) => item.convertedLeadId).length;
+   const batchKey = `batch:${batch.id}`;
+   const open = !outreachBatchCollapsed.has(batch.id);
+-  const stat = batch.status === "draft"
++  const stat = batch.awaitingSync ? "等待同步到云端" : batch.status === "draft"
+     ? `${batch.counts.frozen > 0
+       ? `可发送 ${outreachNumberHtml(`${batchKey}:frozen`, batch.counts.frozen)} 封`

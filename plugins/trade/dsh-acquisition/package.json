@@ -44,6 +44,7 @@
     "desktop",
     "desktop-settings.mjs",
     "desktop-sync-client.mjs",
+    "mail-ledger.mjs",
     "marketing-email-format.mjs",
     "marketing-task-status.mjs",
     "marketing-execution.mjs",

@@ -1,5 +1,7 @@
 import { desktopApi, desktopSession } from '../dsh-acquisition/desktop-settings.mjs'
 
+import { companyMailStatistics } from './company-statistics.mjs'
+
 const boxKey = "SHA2(LOWER(TRIM(b.email)),256)"
 const mailKey = `SHA2(JSON_ARRAY(${boxKey},m.folder,m.uid_validity,m.uid),256)`
 const cloudPrefix = 'cloud-'
@@ -47,15 +49,23 @@ export function createInboxProjection(settings,pool,config) {
       const [rows] = await pool.execute(`SELECT m.id,${mailKey} AS \`key\`,${boxKey} AS mailbox,
         m.folder_kind AS folder,m.subject,m.from_address AS fromAddress,m.from_name AS fromName,
         m.sent_at AS sentAt,m.has_attachments AS hasAttachments,m.read_at AS readAt,
+        SHA2(NULLIF(m.thread_key,''),256) AS threadKey,
+        SHA2(NULLIF(LOWER(TRIM(BOTH '>' FROM TRIM(BOTH '<' FROM m.message_id))),''),256) AS messageKey,
+        IF(m.direction='outbound' AND JSON_VALID(m.to_addresses),
+          LEFT(JSON_UNQUOTE(JSON_EXTRACT(m.to_addresses,'$[0]')),254),'') AS recipient,
+        m.entity_type AS entityType,m.entity_id AS entityId,
         DATE_FORMAT(m.updated_at,'%Y-%m-%d %H:%i:%s.%f') AS changed
         FROM mail_center_messages m JOIN sender_mailboxes b
           ON b.id=m.mailbox_id AND b.owner_id=m.owner_id AND b.team_id=m.team_id
-        WHERE m.owner_id=? AND m.team_id=? AND m.direction='inbound' AND m.folder_kind<>'sent'
+        WHERE m.owner_id=? AND m.team_id=? AND ((m.direction='inbound' AND m.folder_kind<>'sent')
+          OR (m.direction='outbound' AND m.folder_kind='sent'))
           AND (m.updated_at>? OR (m.updated_at=? AND m.id>?))
         ORDER BY m.updated_at,m.id LIMIT 60`,[config.owner,config.team,updated,updated,id])
       if (!rows.length) break
-      const headers = rows.map(({key,mailbox,folder,subject,fromAddress,fromName,sentAt,hasAttachments,readAt}) =>
+      const headers = rows.map(({key,mailbox,folder,subject,fromAddress,fromName,sentAt,hasAttachments,readAt,
+        threadKey,messageKey,recipient,entityType,entityId}) =>
         ({key,mailbox,folder:Object.hasOwn(labels,folder) ? folder : 'other',subject,fromAddress,fromName,
+          link:{threadKey,messageKey,recipient:recipient || '',entityType:['lead','customer'].includes(entityType)?entityType:'',entityId},
           sentAt:iso(sentAt),hasAttachments:Boolean(hasAttachments),readAt:iso(readAt)}))
       await inbox(settings,'import',{signal,body:{headers}})
       updated = rows.at(-1).changed
@@ -77,10 +87,10 @@ async function findLocalMessage(pool,config,value) {
 
 function cloudMessage(row,account) {
   return {id:cloudPrefix+row.key,mailboxId:account?.id || cloudPrefix+row.mailbox,
-    mailboxEmail:account?.email || '',direction:'inbound',folderKind:row.folder,
+    mailboxEmail:account?.email || '',direction:row.folder==='sent'?'outbound':'inbound',folderKind:row.folder,
     subject:row.subject,fromAddress:row.fromAddress,fromName:row.fromName,sentAt:row.sentAt || '',
     readAt:row.readAt || '',hasAttachments:Boolean(row.hasAttachments),snippet:'',bodyText:'',
-    toAddresses:[],ccAddresses:[],sizeBytes:0,entityType:'',entityId:'',matchSource:'',localBodyAvailable:false}
+    toAddresses:row.recipient?[row.recipient]:[],ccAddresses:[],sizeBytes:0,entityType:'',entityId:'',matchSource:'',localBodyAvailable:false}
 }
 
 async function readBody(req) {
@@ -107,7 +117,10 @@ export function companyMailboxApi(settings,pool,config,service) {
     res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(data))
     return true
   }
+  const statistics=companyMailStatistics(settings,service,send,async id=>
+    isCloud(id)?id.slice(cloudPrefix.length):(await findLocalMessage(pool,config,id))?.key)
   return async function route(req,res,url,path) {
+    if (await statistics(req,res,url,path)) return true
     const {method}=req
     if (method==='GET' && path==='/api/mail-center/accounts') {
       const local=await service.json('GET',path)
@@ -136,11 +149,6 @@ export function companyMailboxApi(settings,pool,config,service) {
       const {searchParams}=url
       const box=searchParams.get('mailboxId')
       const isFolders=path.endsWith('/folders')
-      const folder=searchParams.get('folder') || 'inbox'
-      if (!isFolders && (folder==='sent' || searchParams.get('direction')==='outbound')) {
-        if (isCloud(box)) return send(res,{messages:[],total:0})
-        return false
-      }
       const linked=await bindings(pool,config)
       const params=new URLSearchParams()
       if (box) {
@@ -150,13 +158,12 @@ export function companyMailboxApi(settings,pool,config,service) {
       }
       if (isFolders) {
         const shared=await inbox(settings,'folders?'+params)
-        const local=isCloud(box) ? null : await service.json('GET',path+url.search)
         const counts=new Map(shared.folders.map(row=>[row.kind,row]))
-        const sent=local?.data.folders?.find(row=>row.kind==='sent')
-        if(sent) counts.set('sent',sent)
         return send(res,{folders:Object.entries(labels).map(([kind,label])=>({total:0,unread:0,...counts.get(kind),kind,label}))})
       }
       for (const name of ['folder','q','limit','offset']) if(searchParams.has(name)) params.set(name,searchParams.get(name))
+      if (searchParams.get('direction')==='outbound') params.set('folder','sent')
+      if (searchParams.get('direction')==='inbound') params.set('direction','inbound')
       const focus=searchParams.get('focusId')
       if (focus) {
         const found=isCloud(focus) ? focus.slice(cloudPrefix.length) : (await findLocalMessage(pool,config,focus))?.key
@@ -167,14 +174,7 @@ export function companyMailboxApi(settings,pool,config,service) {
       return send(res,{...shared,messages:shared.messages.map(row=>cloudMessage(row,byKey.get(row.mailbox)))})
     }
     const message=path.match(/^\/api\/mail-center\/messages\/([A-Za-z0-9_.:@-]{1,80})(?:\/(read|unread))?$/)
-    if (!message) {
-      const journey = path.match(/^\/api\/mail-center\/journey\/message\/(cloud-[a-f0-9]{64})$/)
-      if (!journey || method!=='GET') return false
-      const found=await findLocalMessage(pool,config,journey[1])
-      if (!found) throw fail(404,'此邮件正文尚未同步到本机')
-      await service.proxy(req,res,'/api/mail-center/journey/message/'+encodeURIComponent(found.id)+url.search)
-      return true
-    }
+    if (!message) return false
     const [,id,action]=message
     const local=await findLocalMessage(pool,config,id)
     if (!isCloud(id) && (!local || local.direction!=='inbound')) return false

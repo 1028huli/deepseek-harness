@@ -1,3 +1,4 @@
+import { deliveryRows } from './mail-ledger.mjs'
 import { createInboxProjection } from '../dsh-mail-center/company-inbox.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -5,7 +6,7 @@ import { join } from 'node:path'
 import { desktopApi, desktopMailStops, desktopSession, ensureDesktopMailStops } from './desktop-settings.mjs'
 import { geeksendMessageId } from './geeksend-sending.mjs'
 
-const pageSize=100
+const pageSize=25
 const time=value=>value ? new Date(value).toISOString() : undefined
 const identifier=value=>/^[A-Za-z0-9_.:@-]{1,128}$/.test(value || '') ? value : undefined
 const mailAddress=value=>typeof value==='string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length<=254
@@ -18,12 +19,6 @@ function config(home, service) {
   return value
 }
 
-async function sendPage(pool, source, after) {
-  const [rows]=await pool.execute(`SELECT id,message_id,request_id,recipient,entity_id,dispatch_status,sent_at,bounced_at,replied_at
-    FROM outbound_email_logs WHERE owner_id=? AND team_id=? AND id>? ORDER BY id LIMIT 100`,[source.owner,source.team,after])
-  return rows
-}
-
 async function marketingPage(pool, source, after) {
   const [rows]=await pool.execute(`SELECT e.id,e.config_id,e.entity_id,e.email,e.status,e.touch_count,e.last_sent_at,e.next_send_at,
     COALESCE(e.updated_at,e.created_at) AS updated_at FROM marketing_enrollments e JOIN marketing_config c ON c.id=e.config_id
@@ -31,10 +26,49 @@ async function marketingPage(pool, source, after) {
   return rows
 }
 
+function deliveryFacts(row) {
+  const sender=row.sender_email || row.sender
+  const campaign=/^((?:plan|batch):[A-Za-z0-9_.@-]{1,100}):/.exec(row.request_id)?.[1]
+  return {
+    sender:mailAddress(sender) ? sender.toLowerCase() : undefined,
+    entityType:/^[a-z_]{1,32}$/.test(row.entity_type) ? row.entity_type : undefined,
+    campaign, subject:row.subject?.slice(0,500),company:row.company || undefined,converted:row.converted || undefined,
+    opened:row.open_count || 0,clicked:row.click_count || 0,
+    firstOpen:time(row.first_opened_at),lastOpen:time(row.last_opened_at),lastClick:time(row.last_clicked_at),
+  }
+}
+
+async function runPage(pool,source,after,kind) {
+  const plan=kind==='plan'
+  const extra=plan ? "plan_name AS name,plan_status AS status,target_json->>'$.maxTargets' AS cap"
+    : "'' AS name,batch_status AS status,counts_frozen AS frozen"
+  const [rows]=await pool.execute(`SELECT id,updated_at,${extra},items_json FROM
+    ${plan?'prospect_outreach_plans':'prospect_outreach_batches'} WHERE team_id=? AND owner_id=?
+    AND id>? ORDER BY id LIMIT 25`,[source.team,source.owner,after])
+  return rows.map(row=>{
+    const items=row.items_json || []
+    const progress={total:items.length,sent:0,failed:0,stopped:0,skipped:0,inProgress:0,converted:0,
+      sentSteps:0,pendingSteps:0,failedSteps:0,targetCap:Number(row.cap || 0),frozen:row.frozen || 0}
+    for (const item of items) {
+      const active=['ready','sending'].includes(item.status)
+      if (active) progress.inProgress++
+      if (item.convertedLeadId) progress.converted++
+      if (['sent','failed','stopped'].includes(item.status)) progress[item.status]++
+      if (['removed','skipped'].includes(item.status)) progress.skipped++
+      for (const step of item.steps || []) {
+        if (step.status==='sent') progress.sentSteps++
+        if (step.status==='failed') progress.failedSteps++
+        if (plan ? active && ['pending','sending'].includes(step.status) : step.status==='pending') progress.pendingSteps++
+      }
+    }
+    return {id:row.id,kind,name:row.name,status:row.status,updatedAt:time(row.updated_at),progress}
+  })
+}
+
 function sendRecords(rows, origin, tasks) {
   return rows.filter(row=>row.message_id && row.sent_at && mailAddress(row.recipient)).map(row=>({
     id:row.request_id && row.message_id===geeksendMessageId(row.request_id,row.recipient.toLowerCase()) ? row.message_id : row.id,
-    origin,messageId:row.message_id,requestId:identifier(row.request_id),
+    origin,facts:deliveryFacts(row),messageId:row.message_id,requestId:identifier(row.request_id),
     taskId:tasks.get(row.request_id) || undefined,recipient:row.recipient,customerId:identifier(row.entity_id),
     status:row.dispatch_status || 'sent',sentAt:time(row.sent_at),bouncedAt:time(row.bounced_at),repliedAt:time(row.replied_at),
   }))
@@ -46,7 +80,7 @@ function providerRecords(rows) {
     const result=row.results?.[recipient]
     const status=result==='success'?'sent':result==='failed'?'failed':row.status==='submitting'?'pending':row.status
     return {
-      id:messageId,origin:row.source==='mail-center'?'mail':'acquisition',messageId,
+      id:messageId,facts:deliveryFacts(row),origin:row.source==='mail-center'?'mail':'acquisition',messageId,
       requestId:row.request_id,taskId:row.task_id || undefined,recipient,customerId:identifier(row.context?.entityId),
       status,sentAt:time(row.checked_at || row.created_at),
     }
@@ -67,7 +101,7 @@ export async function storeDesktopStops(pool, team, items) {
   [team,item.recipient,item.reason])
 }
 
-async function* pages(read,signal,cursors,source,limit=5) {
+async function* pages(read,signal,cursors,source,limit=5,size=100) {
   let after=cursors.get(source) || ''
   for (let page=0;page<limit && !signal.aborted;page++) {
     const rows=await read(after)
@@ -76,7 +110,7 @@ async function* pages(read,signal,cursors,source,limit=5) {
       return
     }
     yield rows
-    if (rows.length<pageSize) {
+    if (rows.length<size) {
       cursors.delete(source)
       return
     }
@@ -132,7 +166,7 @@ export function createDesktopSync(settings, createPool, logError) {
     await ensureDesktopMailStops(pools.acquisition)
     for await (const rows of pages(async after=>{
       const [provider]=await pools.acquisition.execute(`SELECT request_id AS id,request_id,task_id,source,recipients,results,
-        context,status,created_at,checked_at FROM dsh_geeksend_sends WHERE team_id=? AND owner_id=? AND request_id>?
+        context,status,sender,subject,created_at,checked_at FROM dsh_geeksend_sends WHERE team_id=? AND owner_id=? AND request_id>?
         ORDER BY request_id LIMIT 100`,[acquisition.team,acquisition.owner,after])
       return provider
     },controller.signal,cursors,'provider',3)) {
@@ -142,12 +176,15 @@ export function createDesktopSync(settings, createPool, logError) {
       }
     }
     for (const [origin,source] of [['acquisition',acquisition],['mail',mail]]) {
-      for await (const rows of pages(after=>sendPage(pools[origin],source,after),controller.signal,cursors,origin)) {
+      for await (const rows of pages(after=>deliveryRows(pools[origin],source,{after}),controller.signal,cursors,origin,2)) {
         const requests=[...new Set(rows.map(row=>row.request_id).filter(Boolean))]
         const [tasks]=requests.length ? await pools.acquisition.execute(`SELECT request_id,task_id FROM dsh_geeksend_sends
           WHERE team_id=? AND owner_id=? AND request_id IN (${requests.map(()=>'?').join(',')})`,
         [acquisition.team,acquisition.owner,...requests]) : [[]]
-        await sendBatch(session,{sends:sendRecords(rows,origin,new Map(tasks.map(row=>[row.request_id,row.task_id])))})
+        const records=sendRecords(rows,origin,new Map(tasks.map(row=>[row.request_id,row.task_id])))
+        for (let offset=0;offset<records.length;offset+=pageSize) {
+          await sendBatch(session,{sends:records.slice(offset,offset+pageSize)})
+        }
       }
     }
     for await (const rows of pages(after=>marketingPage(pools.acquisition,acquisition,after),controller.signal,cursors,'marketing')) {
@@ -155,6 +192,15 @@ export function createDesktopSync(settings, createPool, logError) {
       if (progress.length) await sendBatch(session,{progress})
     }
     await syncInbox(controller.signal)
+    for (const kind of ['plan','batch']) {
+      for await (const rows of pages(after=>runPage(pools.mail,mail,after,kind),controller.signal,cursors,kind,4,25)) {
+        const changed=mark(kind,rows)
+        if (!changed.length) continue
+        await desktopApi(settings,'desktop-sync/records',{token:session.token,signal:controller.signal,
+          body:{runs:changed.map(x=>x.row)}})
+        for (const entry of changed) hash.set(entry.key,entry.next)
+      }
+    }
     status={ lastSyncAt:new Date().toISOString(),error:null }
   }
   function refresh() {

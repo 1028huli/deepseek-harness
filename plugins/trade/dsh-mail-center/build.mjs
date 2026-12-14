@@ -17,6 +17,11 @@ for(const [patch,marker] of [
     execFileSync('patch',['--batch','--forward','-p1','-i',fileURLToPath(new URL(patch,import.meta.url))],{cwd:base,stdio:'inherit'})
   }
 }
+for (const [file,marker] of [['outreach','function renderCloudRun('],['email-return-flow','result.totals?.opened']]) {
+  if (!readFileSync(join(base,'src/modules/'+file+'.ts'),'utf8').includes(marker)) {
+    execFileSync('patch',['--batch','--forward','-p1','-i',fileURLToPath(new URL('./statistics-'+file+'.patch',import.meta.url))],{cwd:base,stdio:'inherit'})
+  }
+}
 const dist=fileURLToPath(new URL('./dist/',import.meta.url))
 mkdirSync(dist,{recursive:true})
 for (const file of ['views.html','views.css']) writeFileSync(join(dist,file),readFileSync(join(base,file)))

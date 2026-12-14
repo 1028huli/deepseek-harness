@@ -4,6 +4,8 @@ import { geeksendMessageId } from '../geeksend-sending.mjs'
 import { companyInboxRoutes, ensureCompanyInboxSchema } from './company-inbox.mjs'
 import { geeksendTaskOpenId } from '../geeksend-opens.mjs'
 
+import { ensureMailStatisticsSchema, mailFacts, mailStatisticsRoutes, runStats, writeMailStatistics } from './mail-statistics.mjs'
+
 const bad = (status, message) => Object.assign(new Error(message), { status })
 const handle = (fn) => (req, res, next) => fn(req, res, next).catch(next)
 const identifier = z.string().regex(/^[A-Za-z0-9_.:@-]{1,128}$/)
@@ -13,7 +15,7 @@ const send = z.object({
   id: identifier, origin: z.enum(['mail', 'acquisition']), messageId: z.string().min(1).max(255),
   requestId: identifier.optional(), taskId: z.string().regex(/^[1-9][0-9]{0,31}$/).optional(),
   recipient: email, customerId: identifier.optional(), status: z.string().regex(/^[a-z_]{1,30}$/),
-  sentAt: time, bouncedAt: time.optional(), repliedAt: time.optional(),
+  facts: mailFacts.optional(), sentAt: time, bouncedAt: time.optional(), repliedAt: time.optional(),
 }).strict()
 const progress = z.object({
   id: identifier, campaignId: identifier, customerId: identifier, recipient: email,
@@ -21,6 +23,7 @@ const progress = z.object({
   lastSentAt: time.optional(), nextSendAt: time.optional(), updatedAt: time,
 }).strict()
 const batch = z.object({
+  runs: z.array(runStats).max(50).default([]),
   sends: z.array(send).max(100).default([]), progress: z.array(progress).max(100).default([]),
   watch: z.array(z.object({ id: identifier, origin: send.shape.origin }).strict()).max(100).default([]),
 }).strict()
@@ -48,6 +51,7 @@ function toDate(value) {
 /** Initialize the private server-side metadata and provider callback tables. */
 export async function ensureDesktopSyncSchema(db) {
   await ensureCompanyInboxSchema(db)
+  await ensureMailStatisticsSchema(db)
   await db.query(`CREATE TABLE IF NOT EXISTS trade_desktop_sends (
     team_id VARCHAR(64) NOT NULL, owner_id VARCHAR(64) NOT NULL,
     origin ENUM('mail','acquisition') NOT NULL, send_id VARCHAR(128) NOT NULL,
@@ -82,9 +86,9 @@ export async function recordDesktopMailEvent(db, tenant, input) {
   const object = payload.event_object || fields.event_object
   const action = payload.event_action || fields.event_action || fields.type || payload.type
   if (object && object !== 'campaign_email') return
-  if (!['opened', 'unsubscribed', 'complained'].includes(action)) return
+  if (!['opened', 'unsubscribed', 'complained', 'clicked', 'replied', 'bounced'].includes(action)) return
   const recipient = email.parse(fields.to_email ?? fields.email ?? fields.recipient)
-  if (action !== 'opened') {
+  if (action === 'unsubscribed' || action === 'complained') {
     await db.execute(`INSERT INTO trade_desktop_suppressions VALUES (?,?,?,UTC_TIMESTAMP(3))
       ON DUPLICATE KEY UPDATE reason=IF(reason='complained','complained',VALUES(reason))`, [tenant,recipient,action])
     return
@@ -94,7 +98,12 @@ export async function recordDesktopMailEvent(db, tenant, input) {
   const key = task && /^[1-9][0-9]{0,31}$/.test(String(task))
     ? geeksendTaskOpenId(String(task),recipient)
     : fields.flag && identifier.safeParse(fields.flag).success && geeksendMessageId(fields.flag,recipient)
-  if (!key) throw bad(422, '打开事件缺少发件编号')
+  if (!key) throw bad(422, '邮件事件缺少发件编号')
+  if (action !== 'opened') {
+    await db.execute(`INSERT INTO trade_mail_signals VALUES (?,?,?,UTC_TIMESTAMP(3))
+      ON DUPLICATE KEY UPDATE occurred_at=occurred_at`,[tenant,key,action])
+    return
+  }
   await db.execute(`INSERT INTO trade_desktop_opens VALUES (?,?,UTC_TIMESTAMP(3))
     ON DUPLICATE KEY UPDATE opened_at=opened_at`, [tenant,key])
 }
@@ -137,6 +146,7 @@ async function syncRecords(pool, actor, data) {
       [...scope,row.origin,row.id,row.messageId,messageId,taskKey,row.recipient,row.customerId ?? null,row.status,
         toDate(row.sentAt),toDate(row.bouncedAt),toDate(row.repliedAt)])
     }
+    await writeMailStatistics(db,scope,data)
     for (const row of data.progress) {
       await db.execute(`INSERT INTO trade_desktop_marketing VALUES (?,?,?,?,?,?,?,?,?,?,?)
         ON DUPLICATE KEY UPDATE status=IF(VALUES(updated_at)>=updated_at,VALUES(status),status),
@@ -164,7 +174,7 @@ async function syncRecords(pool, actor, data) {
 }
 
 /** Serve company-authenticated metadata APIs. Tenant and owner always come from the session. */
-export function desktopSyncRoutes(pool, key) {
+export function desktopSyncRoutes(pool, key, history) {
   const router = express.Router()
   router.use(rateLimit({ windowMs:60000, limit:240, keyGenerator:(_req,res)=>res.locals.actor.id,
     standardHeaders:true,legacyHeaders:false,message:{message:'同步过于频繁，请稍后再试'} }))
@@ -180,13 +190,14 @@ export function desktopSyncRoutes(pool, key) {
     next()
   }))
   router.use('/inbox',companyInboxRoutes(pool))
+  router.use('/statistics',mailStatisticsRoutes(pool,history))
   router.get('/session',handle(async (_req,res) => {
     const { id,teamId,name,role }=res.locals.actor
     res.json({ id,teamId,name,role, webhookPath:role==='admin' ? hookPath(key,teamId) : undefined })
   }))
   router.post('/records',handle(async (req,res) => {
     const data=batch.parse(req.body)
-    if ((data.sends.length || data.progress.length) && !capability(res.locals.desktopPermissions,'communication.send'))
+    if ((data.sends.length || data.progress.length || data.runs.length) && !capability(res.locals.desktopPermissions,'communication.send'))
       throw bad(403, '当前角色无权同步发信记录')
     res.json({ opens:await syncRecords(pool,res.locals.actor,data) })
   }))
