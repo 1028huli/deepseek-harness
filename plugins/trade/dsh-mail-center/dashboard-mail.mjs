@@ -30,7 +30,6 @@ export async function readDashboardMailbox(pool, owner, team, {since,end}, mailb
       WHERE owner_id=? AND team_id=? AND sent_at BETWEEN ? AND ? AND COALESCE(dispatch_status,'sent')='sent'${senderScope}`,
     [owner,team,new Date(since),last,...(mailboxId ? [mailboxId,owner,team] : [])]),
   ])
-  const sends = [...ledger[0]]
   const repliedTo = new Map(), repliedInThread = new Map()
   function record(map,mailbox,address,key,at) {
     if (!key) return
@@ -44,9 +43,9 @@ export async function readDashboardMailbox(pool, owner, team, {since,end}, mailb
       record(repliedTo,mail.mailboxId,address,normalizeId(mail.inReplyTo),at)
       record(repliedInThread,mail.mailboxId,address,normalizeId(mail.threadKey),at)
     }
-    if (at>=since) for (const recipient of to.length ? to : ['']) sends.push({...mail,recipient})
   }
-  return {inbox:incoming[0],sends,repliedTo,repliedInThread}
+  // IMAP copies can have a different Message-ID. They only establish whether a thread was answered.
+  return {inbox:incoming[0],sends:ledger[0],repliedTo,repliedInThread}
 }
 
 export async function readDashboardMessage(pool, owner, team, mailboxId, id) {

@@ -12,7 +12,7 @@ import { collectCompanies } from './collect.mjs'
 import { buildWorkbenchSummary } from '../workbench-summary.mjs'
 import { buildDailyDashboard, dashboardWindow } from '../daily-dashboard.mjs'
 import { emailAddresses } from '../email-verification.mjs'
-import { dashboardAccess, dashboardMessage, dashboardReplyIds, sendDashboardReply } from './dashboard-source.mjs'
+import { dashboardAccess, dashboardMessage, dashboardReplyIds, sendDashboardReply, syncedDashboardSends } from './dashboard-source.mjs'
 import { dashboardQuestion } from '../dashboard-assistant.mjs'
 import { respondTradeAssistant } from '../assistant-chat.mjs'
 import { matchWritingCustomer } from '../assistant-customer.mjs'
@@ -191,7 +191,7 @@ function allowedFilter(actor, permissions, permission) {
   return permits(permissions, permission, visibleScopes) ? dataFilter(actor, permissions, permission) : null
 }
 
-async function listDashboard(pool, actor, permissions, access, source, {customerOnly = false} = {}) {
+async function listDashboard(pool, {actor,permissions,access,source,desktopSync}, {customerOnly = false} = {}) {
   const customerScope = allowedFilter(actor,permissions,'customer.read')
   const acquisitionScope = allowedFilter(actor,permissions,'prospect.read')
   const now = new Date()
@@ -214,11 +214,17 @@ async function listDashboard(pool, actor, permissions, access, source, {customer
   }))
   const summary = buildWorkbenchSummary(rows,actor.id,{enrollments:[],humanReplies:[],reviews:[]},now,{visibleFollowups:true})
   const window = dashboardWindow(now)
+  const includeSends = !customerOnly && desktopSync && customerScope && permits(permissions,'communication.read',visibleScopes)
+  const [syncedSends,recordedReplies] = await Promise.all([
+    includeSends ? syncedDashboardSends(pool,actor,window) : undefined,
+    !customerOnly && access && source ? dashboardReplyIds(pool,access) : undefined,
+  ])
   const imported = access && source && await source.read(access.sourceOwner,access.sourceTeam,{
-    window,enterprise:rows,mailboxId:access.mailboxId,customerOnly,
-    recordedReplies:customerOnly ? undefined : await dashboardReplyIds(pool,access),
+    window,enterprise:rows,mailboxId:access.mailboxId,customerOnly,recordedReplies,syncedSends,
   })
-  summary.daily = imported || buildDailyDashboard({profiles:rows,collected:customerScope ? rows.filter(row=>row.captured) : null},window)
+  summary.daily = imported || buildDailyDashboard({
+    profiles:rows,collected:customerScope ? rows.filter(row=>row.captured) : null,sends:syncedSends,
+  },window)
   summary.metrics.reply = null
   summary.metrics.automation = null
   summary.metricHints = {reply:'mailUnavailable',automation:'automationUnavailable'}
@@ -251,7 +257,7 @@ export function businessRoutes(pool, dashboard = () => undefined, sources = {}) 
 
   const dashboardFor = res => {
     const {actor,permissions} = res.locals
-    return {actor,permissions,access:dashboardAccess(sources.binding,actor,permissions),source:sources.acquisition?.()}
+    return {actor,permissions,desktopSync:sources.desktopSync,access:dashboardAccess(sources.binding,actor,permissions),source:sources.acquisition?.()}
   }
   router.use('/workbench',route(async (req,res)=>{
     const path=req.path.slice(1)
@@ -285,8 +291,7 @@ export function businessRoutes(pool, dashboard = () => undefined, sources = {}) 
   }))
   router.get('/dashboard',route(async (_req,res)=>{
     if (!dashboard()) throw bad(404, '业务看板插件未启用')
-    const {actor,permissions,access,source} = dashboardFor(res)
-    res.json(await listDashboard(pool,actor,permissions,access,source))
+    res.json(await listDashboard(pool,dashboardFor(res)))
   }))
   router.post('/dashboard/assistant',rateLimit({
     windowMs:60_000,limit:20,keyGenerator:(_req,res)=>res.locals.actor.id,
@@ -295,13 +300,14 @@ export function businessRoutes(pool, dashboard = () => undefined, sources = {}) 
     if (!dashboard()) throw bad(404,'业务看板插件未启用')
     const input = dashboardQuestion(req.body)
     if (!input) throw bad(400,'请输入 1 到 2000 字的问题')
-    const {actor,permissions,access,source} = dashboardFor(res)
+    const context = dashboardFor(res)
+    const {actor,permissions,access,source} = context
     const lifetime = new AbortController()
     res.once('close',()=>lifetime.abort())
     const knowledge = permits(permissions,'training.read',visibleScopes) && sources.knowledge?.()
     const localModel = access || (knowledge && actor.teamId===sources.binding?.tenantId && sources.binding)
     const result = await respondTradeAssistant(input,{
-      readSummary:async options=>(await listDashboard(pool,actor,permissions,access,source,options)).daily,
+      readSummary:async options=>(await listDashboard(pool,context,options)).daily,
       findCustomer:async query=>{
         const filter = allowedFilter(actor,permissions,'customer.read')
         if (!filter) return null
@@ -324,10 +330,11 @@ export function businessRoutes(pool, dashboard = () => undefined, sources = {}) 
     if (!lifetime.signal.aborted) res.json({...result,canSave:input.mode==='write' && Boolean(knowledge)})
   }))
   async function linkedMessage(req,res) {
-    const {actor,permissions,access,source} = dashboardFor(res)
+    const context = dashboardFor(res)
+    const {actor,access,source} = context
     const mail = sources.mail?.()
     if (!dashboard() || !access || !source || !mail) throw bad(404,'邮件不存在或无权查看')
-    const {daily} = await listDashboard(pool,actor,permissions,access,source)
+    const {daily} = await listDashboard(pool,context)
     return {actor,access,mail,message:await dashboardMessage(req,access,daily,mail)}
   }
   router.get('/dashboard/mails/:id',route(async (req,res)=>{

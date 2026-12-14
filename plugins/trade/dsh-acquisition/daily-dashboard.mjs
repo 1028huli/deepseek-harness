@@ -98,7 +98,16 @@ function queryRange(value, first, last) {
   return Number.isFinite(at) && first<=at && at<=last
 }
 
-/** Each source supplies the rows visible to the authenticated account. */
+function customerDetail(profile,at) {
+  return {company:profile?.company || '',country:countryInfo(profile?.country),at:new Date(at).toISOString()}
+}
+
+function latestActivity(groups,key,profile,at) {
+  const previous=groups.get(key)
+  if (!previous || time(at)>time(previous.at)) groups.set(key,customerDetail(profile,at))
+}
+
+/** Each source supplies visible profiles and confirmed deliveries. Only matching customers enter the customer totals. */
 export function buildDailyDashboard({profiles, collected, sends, mailbox, humanReplies, verifiedAvailable}, window = dashboardWindow()) {
   const {today,days,start,since,end,timeZone} = window
   const byId = new Map(), byEmail = new Map()
@@ -124,12 +133,13 @@ export function buildDailyDashboard({profiles, collected, sends, mailbox, humanR
       existing.valid ||= row.valid
       continue
     }
-    todayCustomers.set(key,{emails:new Set(row.emails || []),valid:Boolean(row.valid)})
+    todayCustomers.set(key,{emails:new Set(row.emails || []),valid:Boolean(row.valid),detail:customerDetail(row,row.created)})
     groupCountry(countryCounts,countryInfo(row.country))
   }
   const cohort = [...todayCustomers.values()]
   const counts = new Map(days.map(date=>[date,0]))
-  const contacted = new Set(), replied = new Set(), mailDates = new Map()
+  const contacted = new Map(), replied = new Map(), mailDates = new Map()
+  const customerMessages = new Map()
   for (const event of [...(sends || []),...(mailbox?.sends || [])]) {
     if (!queryRange(event.at,since,end)) continue
     const id = messageKey(event)
@@ -139,26 +149,38 @@ export function buildDailyDashboard({profiles, collected, sends, mailbox, humanR
       counts.set(date,counts.get(date)+1)
     }
     if (date===today) {
-      const profile = (event.native && byId.get(event.entityId)) || byEmail.get(normalize(event.recipient))
-      if (profile) contacted.add(profile.customerId || profile.id)
+      const linked = event.native && (byId.get(event.entityId) || byId.get(event.entityId?.replace(/^customer:/,'')))
+      const profile = linked || byEmail.get(normalize(event.recipient))
+      if (!profile) continue
+      const key = profile.customerId || profile.id
+      if (!customerMessages.has(key)) customerMessages.set(key,new Set())
+      const messages = customerMessages.get(key)
+      if (messages.has(id)) continue
+      messages.add(id)
+      latestActivity(contacted,key,profile,event.at)
     }
   }
   const humanMessageIds = new Set()
   for (const reply of humanReplies || []) {
     if (reply.id?.startsWith('imap:')) humanMessageIds.add(normalizeId(reply.id.slice(5)))
-    if (queryRange(reply.at,start,end)) replied.add(reply.customerId)
+    if (queryRange(reply.at,start,end)) {
+      const profile = byId.get(reply.customerId)
+      latestActivity(replied,profile?.customerId || reply.customerId,profile,reply.at)
+    }
   }
 
   const inbound = mailbox ? summarizeInbox(mailbox,byEmail,humanMessageIds,window) : null
+  const details={
+    collected:collected == null ? null : cohort.map(row=>row.detail),
+    withEmail:collected == null ? null : cohort.filter(row=>row.emails.size).map(row=>row.detail),
+    verified:collected == null || !verifiedAvailable ? null : cohort.filter(row=>row.valid).map(row=>row.detail),
+    sent:sends == null && mailbox == null ? null : [...contacted].map(([key,row])=>({...row,count:customerMessages.get(key).size})),
+    replied:humanReplies == null ? null : [...replied.values()],
+  }
   return {
     updatedAt:new Date(end).toISOString(),today,timeZone,
-    metrics:{
-      collected:collected == null ? null : cohort.length,
-      withEmail:collected == null ? null : cohort.filter(row=>row.emails.size).length,
-      verified:collected == null || !verifiedAvailable ? null : cohort.filter(row=>row.valid).length,
-      sent:sends == null && mailbox == null ? null : contacted.size,
-      replied:humanReplies == null ? null : replied.size,
-    },
+    metrics:Object.fromEntries(Object.entries(details).map(([key,rows])=>[key,rows?.length ?? null])),
+    details,
     countries:collected == null ? null : sorted(countryCounts),
     inbox:inbound,
     trend:sends == null && mailbox == null ? null : [...counts].map(([date,count])=>({date,count})),

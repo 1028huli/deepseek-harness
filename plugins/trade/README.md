@@ -67,7 +67,7 @@ The builder writes an internal test EXE in the [Windows target's unsigned output
 
 | Sidebar entry | What you can do |
 | --- | --- |
-| Business dashboard | Review today's customer acquisition, email verification, sends, replies, and the seven-day sending trend. Open the floating assistant to ask about workspace data. |
+| Business dashboard | Select a metric to see customers. The dashboard uses Beijing time, counts each customer emailed today once, and counts each confirmed message once in the seven-day trend. Sent folder copies do not increase totals. Open the floating assistant to ask about workspace data. |
 | Companies | Search companies collected by Customer acquisition and open a company to review its contacts and sales notes. |
 | Mail center | Connect your own mailbox in mail settings to use the inbox, drafts, and sending tasks. The message list starts empty. |
 | Customer acquisition | Search for leads or run an automated flow. For live searches, install and sign in to a supported Codex CLI and provide Chrome and network access. Keep the page open during automated flows. |

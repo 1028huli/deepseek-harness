@@ -45,7 +45,7 @@ test('both company dashboard mail actions open the same dialog and send only on 
   await setImmediate()
   const root = holder.firstChild.shadowRoot
   assert.doesNotMatch(root.querySelector('.assistant-welcome').textContent, /知识库/)
-  const dialog = root.querySelector('dialog')
+  const dialog = root.querySelector('dialog[aria-labelledby="dashboard-mail-title"]')
   const composer = dialog.querySelector('form')
   root.querySelector('.mail-action').click()
   assert.equal(dialog.open,true)
@@ -83,9 +83,39 @@ test('both company dashboard mail actions open the same dialog and send only on 
   dispose()
   t.after(mount(holder,dashboardText('zh-CN'),navigate,{companyMail:true,readSummary,initialMail:{id,reply:true}}))
   await setImmediate()
-  const fromOldLink = holder.firstChild.shadowRoot.querySelector('dialog')
+  const fromOldLink = holder.firstChild.shadowRoot.querySelector('dialog[aria-labelledby="dashboard-mail-title"]')
   assert.equal(fromOldLink.open,true)
   assert.equal(fromOldLink.querySelector('h2').textContent,mail.subject)
   assert.equal(fromOldLink.querySelector('form').hidden,true)
   assert.equal(navigate.mock.callCount(),0)
+})
+
+test('customer totals open the matching list and distinguish no replies from unavailable data',async t=>{
+  const {window}=new JSDOM('<div id="dashboard"></div>',{pretendToBeVisual:true})
+  t.after(()=>window.close())
+  for(const key of ['document','AbortController','AbortSignal']){
+    const descriptor=Object.getOwnPropertyDescriptor(globalThis,key)
+    Object.defineProperty(globalThis,key,{value:window[key],configurable:true})
+    t.after(()=>{if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key]})
+  }
+  window.HTMLDialogElement.prototype.showModal=function(){this.open=true}
+  window.HTMLDialogElement.prototype.close=function(){this.open=false}
+  const holder=window.document.getElementById('dashboard')
+  const readSummary=async()=>({
+    today:'2026-12-14',updatedAt:'2026-12-14T08:50:00Z',timeZone:'Asia/Shanghai',countries:[],
+    metrics:{sent:1,replied:0},details:{sent:[{company:'Example',at:'2026-12-14T08:30:00Z',country:{name:'法国'},count:3}],replied:[]},
+  })
+  t.after(mount(holder,dashboardText('zh-CN'),()=>{}, {readSummary}))
+  await setImmediate()
+  const root=holder.firstChild.shadowRoot
+  const dialog=root.querySelector('.metric-details')
+  assert.equal(root.querySelector('[data-metric=verified]').disabled,true)
+  root.querySelector('[data-metric=sent]').click()
+  assert.equal(dialog.open,true)
+  assert.match(dialog.textContent,/今日发信客户.*1 家.*Example.*法国.*成功发信 3 封.*16:30/)
+  dialog.querySelector('button').click()
+  assert.equal(dialog.open,false)
+  root.querySelector('[data-metric=replied]').click()
+  assert.match(dialog.textContent,/今天暂无符合条件的客户/)
+  assert.equal(dialog.querySelectorAll('li').length,0)
 })

@@ -161,20 +161,22 @@ export function mount(holder, t, navigate, {
   cards.setAttribute('aria-label',t('title'))
   const readouts = new Map()
   for (const [metric,symbol] of Object.entries(metricIcons)) {
-    const card = element('div',null,'metric')
+    const card = button(null,'metric',()=>showMetric(metric))
+    card.disabled = true
+    card.setAttribute('aria-haspopup','dialog')
     card.dataset.metric = metric
-    const label = element('div',null,'metric-label')
+    const label = element('span',null,'metric-label')
     const badge = element('span',null,'metric-icon')
     badge.append(icon(symbol))
     label.append(badge,element('span',t(metric)))
     const value = element('strong','—')
-    const number = element('div',null,'metric-number')
+    const number = element('span',null,'metric-number')
     const unit = element('span',t('customerUnit'))
     const hint = element('span',t(metric+'Hint'),'metric-note')
     number.append(value,unit)
     card.append(label,number,hint)
     cards.append(card)
-    readouts.set(metric,{value,hint,unit})
+    readouts.set(metric,{card,value,hint,unit})
   }
 
   function panel(title, symbol, className) {
@@ -219,6 +221,39 @@ export function mount(holder, t, navigate, {
   main.append(header,notice,actionNotice,cards,board)
   root.append(css,main)
   holder.replaceChildren(surface)
+
+  const details = element('dialog',null,'dashboard-mail-dialog metric-details')
+  const heading = element('header',null,'mail-dialog-heading')
+  const detailTitle = element('h2')
+  detailTitle.id = 'metric-detail-title'
+  details.setAttribute('aria-labelledby',detailTitle.id)
+  heading.append(detailTitle,button(t('closeDetails'),'button',()=>details.close()))
+  const detailNote = element('p',null,'muted')
+  const detailRows = element('ul')
+  details.append(heading,detailNote,detailRows)
+  root.append(details)
+
+  function showMetric(key) {
+    const rows = data.details[key]
+    const timeKey = key==='sent' ? 'lastSent' : key==='replied' ? 'lastReply' : 'collectedTime'
+    detailTitle.textContent = t(key)+' · '+number(rows.length)+' '+t('customerUnit')
+    detailNote.textContent = rows.length ? t(key+'Hint')+' · '+t('zoneLabel') : t('noDetails')
+    detailRows.replaceChildren()
+    for (const row of [...rows].sort((a,b)=>b.at.localeCompare(a.at))) {
+      const item = element('li')
+      const company = element('div')
+      company.append(element('strong',row.company || t('unknownCompany')),element('small',countryName(row.country),'muted'))
+      const activity = element('div')
+      if (key==='sent') activity.append(element('strong',t('sentCount')+' '+number(row.count)+' '+t('mailUnit')))
+      const time = element('time',t(timeKey)+' '+dateLabel(row.at,{hour:'2-digit',minute:'2-digit'}),'muted')
+      time.dateTime = row.at
+      activity.append(time)
+      item.append(company,activity)
+      detailRows.append(item)
+    }
+    details.showModal()
+    details.scrollTop = 0
+  }
 
   const lifetime = new AbortController()
   mountAssistant(root,{withKnowledge,language:t('language'),ask:askAssistant,navigate:openTarget,lifetime:lifetime.signal,element,button})
@@ -574,6 +609,8 @@ export function mount(holder, t, navigate, {
     const focusKey=root.activeElement?.dataset.key
     for (const [key,readout] of readouts) {
       const count=data.metrics[key]
+      readout.card.disabled = count==null || !data.details?.[key]
+      readout.card.title = readout.card.disabled ? '' : t('detailsLabel')
       const unavailable=key==='verified'?'verifyUnavailable':key==='sent'||key==='replied'?'mailUnavailable':'customerUnavailable'
       readout.value.textContent=number(count)
       readout.unit.hidden=count==null

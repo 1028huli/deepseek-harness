@@ -32,7 +32,9 @@ test('营销发信和跟进时间按本机数据库写入时区同步，即刻�
     return {
       query:async()=>[[]],end:async()=>{},
       async execute(sql){
-        if(uri.endsWith('/mail-center'))return [[]]
+        if(uri.endsWith('/mail-center'))return [sql.includes('FROM outbound_email_logs') ? [{
+          id:'mail',message_id:'two',recipient:address,sent_at:stamp,
+        }] : []]
         if(sql.includes('FROM dsh_geeksend_sends'))return [[{
           request_id:'provider',recipients:[address],status:'sent',created_at:stamp,
         }]]
@@ -51,6 +53,7 @@ test('营销发信和跟进时间按本机数据库写入时区同步，即刻�
   await sync.refresh()
   assert.deepEqual(errors,[])
   const sent=writes.flatMap(item=>item.sends)
+  assert.equal(sent.find(s=>s.id==='mail').sentAt,localTime.toISOString())
   assert.equal(sent.find(s=>s.id==='local').sentAt,localTime.toISOString())
   assert.equal(sent.find(s=>s.requestId==='provider').sentAt,utcTime.toISOString())
   assert.equal(writes.flatMap(item=>item.progress)[0].lastSentAt,localTime.toISOString())

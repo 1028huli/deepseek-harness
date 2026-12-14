@@ -22,7 +22,8 @@ export function apply(ctx) {
   const desktop=desktopSettings(join(home,'../..'))
   const config=JSON.parse(readFileSync(join(home,'config.json'),'utf8'))
   const {owner,team}=config
-  const pool=mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:5})
+  // Mail Center writes message dates and its delivery ledger in process-local time.
+  const pool=mysql.createPool({uri:config.env.DATABASE_URL,connectionLimit:5})
   const service=localService(home,config,pool)
   const companyInbox=desktop && companyMailboxApi(desktop,pool,config,service)
   ctx.effect(() => ctx.provide('tradeDashboardMail', {

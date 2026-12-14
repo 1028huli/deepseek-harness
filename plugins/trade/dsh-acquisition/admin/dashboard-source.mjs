@@ -47,6 +47,19 @@ export function operationsProgressAccess(binding, actor, snapshot) {
   }
 }
 
+/** Read every confirmed delivery for this member, across devices and within the dashboard window.
+ * @param pool Company database with UTC timestamps.
+ * @param actor Authenticated member.
+ * @param window Inclusive reporting interval.
+ * @returns Delivery identifiers and recipient references without message contents.
+ */
+export async function syncedDashboardSends(pool,actor,{since,end}) {
+  const [rows]=await pool.execute(`SELECT message_id AS messageId,customer_id AS entityId,recipient,sent_at AS at
+    FROM trade_desktop_sends WHERE team_id=? AND owner_id=? AND status='sent' AND sent_at BETWEEN ? AND ?`,
+  [actor.teamId,actor.id,new Date(since),new Date(end)])
+  return rows.map(row=>({...row,native:true}))
+}
+
 /** Supplies locally confirmed replies while IMAP indexes the sent folder. */
 export async function dashboardReplyIds(pool,{tenantId,mailboxId}) {
   const [rows] = await pool.execute(`SELECT original_id AS id FROM trade_web_dashboard_replies

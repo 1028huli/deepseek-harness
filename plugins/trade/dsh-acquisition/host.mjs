@@ -51,6 +51,8 @@ export function apply(ctx, options={}) {
     }
   }
   const pool=mysql.createPool({uri:config.env.DATABASE_URL,timezone:'Z',connectionLimit:5})
+  // The CRM worker writes DATETIME in process-local time. Webhook timestamps use UTC.
+  const ledgerPool=mysql.createPool({uri:config.env.DATABASE_URL,connectionLimit:2})
   const opensPool=opensUrl && mysql.createPool({uri:opensUrl,timezone:'Z',connectionLimit:2})
   const service=localService(home,config,pool,desktop && (request=>{
     const mail=ctx.get('tradeDashboardMail')
@@ -68,17 +70,18 @@ export function apply(ctx, options={}) {
     await service.ready()
   }
   resumeWorker().catch(e=>ctx.logger.warn('Acquisition worker failed: '+(e.code || e.name)))
-  async function readDailyDashboard({window=dashboardWindow(),enterprise=[],mailboxId,recordedReplies,customerOnly=false}={}) {
+  async function readDailyDashboard({window=dashboardWindow(),enterprise=[],mailboxId,recordedReplies,syncedSends,customerOnly=false}={}) {
     const optional = value=>Promise.resolve(value).catch(()=>null)
     const [profiles,sends,mailbox,humanReplies]=await Promise.all([
       readCustomers(),
-      customerOnly ? null : optional(readDashboardSends(pool,owner,team,window)),
+      customerOnly ? null : readDashboardSends(ledgerPool,owner,team,window),
       customerOnly ? null : optional(ctx.get('tradeDashboardMail')?.read(owner,team,window,mailboxId)),
       customerOnly ? null : optional(service.dashboardReplies()),
     ])
     const combined=mergeDashboardCustomers(profiles,enterprise)
     return buildDailyDashboard({
-      profiles:[...profiles,...combined],sends,mailbox:mailbox && {...mailbox,recordedReplies},humanReplies,
+      profiles:[...profiles,...combined],sends:syncedSends ? [...syncedSends,...sends] : sends,
+      mailbox:mailbox && {...mailbox,recordedReplies},humanReplies,
       verifiedAvailable:verificationConfigured || profiles.some(row=>Object.keys(row.emailVerification || {}).length>0),
       collected:[...acquisitionDashboardRows(profiles,owner),...combined.filter(row=>row.captured)],
     },window)
@@ -95,7 +98,7 @@ export function apply(ctx, options={}) {
     },
     async mailHistory(sourceOwner,sourceTeam,since) {
       if (sourceOwner!==owner || sourceTeam!==team) return []
-      return historicalDeliveries(pool,opensPool,owner,team,since)
+      return historicalDeliveries(ledgerPool,opensPool || pool,owner,team,since)
     },
     async workbench(sourceOwner,sourceTeam,path,method,search,body,headers,signal) {
       if (sourceOwner!==owner || sourceTeam!==team) return null
@@ -133,7 +136,7 @@ export function apply(ctx, options={}) {
   }))
   ctx.effect(() => async () => {
     service.stop()
-    await Promise.all([pool.end(), opensPool?.end()])
+    await Promise.all([pool.end(), ledgerPool.end(), opensPool?.end()])
   })
   if(/^[A-Za-z0-9_-]{32,128}$/.test(webhookSecret)){
     const path=prefix+'/webhooks/geeksend/opened'

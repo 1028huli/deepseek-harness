@@ -5,6 +5,8 @@ import { once } from 'node:events'
 import { createPool,express } from './http-dependencies.mjs'
 import { desktopSyncRoutes, ensureDesktopSyncSchema, recordDesktopMailEvent } from './desktop-sync.mjs'
 import { geeksendMessageId } from '../geeksend-sending.mjs'
+import { syncedDashboardSends } from './dashboard-source.mjs'
+import { buildDailyDashboard,dashboardWindow } from '../daily-dashboard.mjs'
 import { mailFacts,runStats } from './mail-statistics.mjs'
 
 const socketPath=process.env.TRADE_STATS_TEST_SOCKET
@@ -86,6 +88,13 @@ test('account statistics include all pages, merge callbacks and separate mailbox
     const runs=[{id:'one',kind:'plan',name:'test',status:'running',updatedAt:new Date(now).toISOString(),progress}]
     await api('records',{runs})
     await api('records',{runs:[{...runs[0],updatedAt:sentAt,status:'paused'}]})
+    const window=dashboardWindow(new Date(now))
+    const confirmed=await syncedDashboardSends(db,actor,window)
+    const daily=buildDailyDashboard({profiles:[{id:'client',emails:[recipient]}],sends:confirmed},window)
+    assert.equal(daily.trend.reduce((sum,row)=>sum+row.count,0),205)
+    assert.deepEqual(await syncedDashboardSends(db,{...actor,id:'different'},window),[])
+    assert.deepEqual(await syncedDashboardSends(db,{...actor,teamId:randomUUID()},window),[])
+    assert.deepEqual(await syncedDashboardSends(db,actor,{...window,end:now-7200000}),[])
     const result=await api('statistics/reply-stats?days=30')
     assert.equal(result.totals.sent,205)
     assert.equal(result.totals.opened,1)

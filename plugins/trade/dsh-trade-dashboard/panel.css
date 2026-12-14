@@ -259,7 +259,20 @@ h3 { font-size: 12px; font-weight: 670; }
   gap: 11px;
   margin-bottom: 13px;
 }
+.metric-details { width: min(510px, calc(100vw - 24px)); }
+.metric-details p { margin: 8px 0; font-size: 13px; }
+.metric-details li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding: 12px 0; }
+.metric-details li > div { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.metric-details li > div:last-child { text-align: end; flex: none; max-width: 48%; }
+.metric-details li > div:last-child strong { color: var(--accent); }
+.metric-details time { font-size: 12px; }
+.metric:enabled:hover { border-color: var(--value); }
+.metric:enabled .metric-label::after { content: '›'; margin-inline-start: auto; color: var(--value); font-size: 16px; }
+.metric:disabled { cursor: default; opacity: 1; }
 .metric {
+  display: flex;
+  flex-direction: column;
+  text-align: start;
   --tint: #e6f3ee;
   --value: #176950;
   min-width: 0;

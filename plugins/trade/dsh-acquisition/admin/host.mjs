@@ -575,7 +575,7 @@ export async function apply(ctx, config) {
     res.json(await service.progress(req.query.month, operationsProgressAccess(dashboardBinding, actor, snapshot)))
   }))
   app.use(api + '/business', businessRoutes(pool, dashboard, {
-    binding:dashboardBinding, acquisition:()=>ctx.get('tradeDashboardSource'), mail:()=>ctx.get('tradeDashboardMail'),
+    desktopSync, binding:dashboardBinding, acquisition:()=>ctx.get('tradeDashboardSource'), mail:()=>ctx.get('tradeDashboardMail'),
     complete:(actor,messages,signal)=>completeAssistantChat(pool,encryptionKey,actor,messages,signal),
     knowledge:()=>knowledge,
   }))

@@ -50,6 +50,7 @@ test('inquiries use customer or subject evidence, and reply status uses mailbox,
     return [sql.includes("folder_kind='inbox'") ? inbound : sql.includes("folder_kind='sent'") ? outgoing : []]
   }}
   const mailbox = await readDashboardMailbox(pool,'owner','team',window)
+  assert.deepEqual(mailbox.sends,[])
   const {inbox} = buildDailyDashboard({profiles:[uk,other],collected:[],mailbox},window)
   assert.equal(inbox.total,4)
   assert.deepEqual(inbox.byCountry.map(item=>[item.code,item.count]),[['KR',2],['',1],['GB',1]])
@@ -74,4 +75,21 @@ test('deduplicates linked customer profiles and preserves verification for the e
   assert.deepEqual([metrics.collected,metrics.withEmail,metrics.verified],[1,1,1])
   const conflicting = {...native,id:'different',customerId:'different'}
   assert.equal(mergeDashboardCustomers([native,conflicting],[company])[0].customerId,'team-one')
+})
+
+test('separate campaigns count as messages, synced copies count once and details match the customer totals',()=>{
+  const send={native:true,at:today,entityId:'customer:a',recipient:'a@example.com',messageId:'first'}
+  const sends=[send,{...send,messageId:'second'},{...send,messageId:'third',at:'2026-12-10T01:01:00Z'},
+    {...send,messageId:'<FIRST>'},{...send,messageId:'later',at:'2026-12-10T03:00:00Z'},
+    {...send,messageId:'previous',at:beforeToday,entityId:'b',recipient:'b@example.com'}]
+  const mailbox={inbox:[],sends:[{...send,messageId:'second'},{messageId:'mail',recipient:'b@example.com',at:today}]}
+  const daily=buildDailyDashboard({profiles:[uk,other],sends,mailbox,verifiedAvailable:true,
+    collected:acquisitionDashboardRows([uk,other],'owner'),
+    humanReplies:[{customerId:'a',at:today},{customerId:'a1',at:today}]},window)
+  assert.deepEqual(daily.metrics,{collected:2,withEmail:2,verified:1,sent:2,replied:1})
+  assert.deepEqual(daily.trend.slice(-2).map(row=>row.count),[1,4])
+  for(const [key,count] of Object.entries(daily.metrics))assert.equal(daily.details[key].length,count)
+  assert.deepEqual(daily.details.sent.map(row=>[row.company,row.count]),[['UK customer',3],['Second customer',1]])
+  assert.equal(daily.details.sent[0].at,'2026-12-10T01:01:00.000Z')
+  assert.doesNotMatch(JSON.stringify(daily.details),/@example|messageId|recipient/)
 })

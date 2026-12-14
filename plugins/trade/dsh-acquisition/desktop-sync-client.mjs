@@ -124,10 +124,10 @@ export function createDesktopSync(settings, createPool, logError) {
   const acquisition=config(settings.home,'acquisition')
   const mail=config(settings.home,'mail-center')
   const pools={
-    // The CRM writes DATETIME using the device clock. Geeksend uses UTC_TIMESTAMP().
+    // CRM and Mail Center write DATETIME using the device clock. Geeksend uses UTC_TIMESTAMP().
     acquisition:createPool({uri:acquisition.env.DATABASE_URL,connectionLimit:1}),
     provider:createPool({uri:acquisition.env.DATABASE_URL,timezone:'Z',connectionLimit:1}),
-    mail:createPool({uri:mail.env.DATABASE_URL,timezone:'Z',connectionLimit:1}),
+    mail:createPool({uri:mail.env.DATABASE_URL,connectionLimit:1}),
   }
   const controller=new AbortController()
   const syncInbox=createInboxProjection(settings,pools.mail,mail)
