@@ -332,6 +332,7 @@ window.__ModuleLoader__.load({
               ref: trigger,
               type: 'button',
               className: 'trade-account-trigger',
+              title: account?.login,
               'data-collapsed': !wide,
               'aria-haspopup': 'menu',
               'aria-expanded': open,
@@ -344,13 +345,13 @@ window.__ModuleLoader__.load({
             h(
               'span',
               { className: 'trade-account-avatar', 'aria-hidden': true },
-              signedIn ? [...account.name][0] : h(IconUserOutlineRegular, { size: 14 }),
+              signedIn ? [...account.login][0] : h(IconUserOutlineRegular, { size: 14 }),
             ),
             wide &&
               h(
                 'span',
                 { className: 'trade-account-label' },
-                signedIn ? account.name : t('signIn'),
+                signedIn ? account.login : t('signIn'),
               ),
           ),
           onClose: () => setOpen(false),

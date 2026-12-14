@@ -68,6 +68,11 @@ test('company sign-in controls the Web entry, sign-out and restored conversation
   await page.waitForURL(baseURL + '/')
   const accountMenu = page.getByRole('button', { name: /公司账号菜单|Company account menu/ })
   await accountMenu.waitFor()
+  const response = await context.request.get('/trade-admin/api/account')
+  assert.equal(response.status(), 200)
+  const { login: currentLogin } = await response.json()
+  await accountMenu.getByText(currentLogin, { exact: true }).waitFor()
+  assert.equal(await accountMenu.getAttribute('title'), currentLogin)
 
   // Existing installations issued the same session cookie only under /trade-admin.
   const [session] = (await context.cookies()).filter(({ name }) => name === 'trade_admin_session')
