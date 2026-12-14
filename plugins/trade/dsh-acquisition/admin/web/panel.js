@@ -108,10 +108,15 @@ function row(title, detail, metric, actions) {
   el('rows').append(line)
 }
 const field = (key, label, type, options = {}) => ({ key, label, type, ...options })
+const loginField = (value = '') =>
+  field('email', '登录账号', 'text', {
+    value, maxLength: 180, placeholder: '用户名、手机号或邮箱', autocapitalize: 'none', spellcheck: false,
+    pattern: '[^\\s\\p{Cc}\\p{Cf}]+', title: '账号不能包含空格或控制字符',
+  })
 const identity = [
   field('name', '姓名', 'text', { maxLength: 100 }),
-  field('email', '登录邮箱', 'email', { maxLength: 180 }),
-  field('password', '初始密码（至少 12 位）', 'password', { minLength: 12, maxLength: 128 }),
+  loginField(),
+  field('password', '初始密码（至少 6 位）', 'password', { minLength: 6, maxLength: 128 }),
 ]
 const seatField = (value) =>
   field('seatLimit', '启用人数上限（含公司管理员）', 'number', { min: 1, max: 10000, value })
@@ -221,10 +226,10 @@ function resetPassword(path, member) {
 }
 function editMemberLogin(path, member) {
   form(
-    '修改登录邮箱 · ' + member.name,
-    [field('email', '登录邮箱', 'email', { maxLength: 180, value: member.email })],
+    '修改登录账号 · ' + member.name,
+    [loginField(member.email)],
     ({ email }) => api(path + '/members/' + member.id, 'PATCH', { email }),
-    { details: node('p', '保存后该成员需要使用新邮箱重新登录。', 'facts') },
+    { details: node('p', '保存后该成员需要使用新账号重新登录。', 'facts') },
   )
 }
 function action(text, fn) {
@@ -336,14 +341,14 @@ async function renderAccount(version) {
         '修改账号或密码',
         [
           ...(actor.canChangeLogin
-            ? [field('email', '登录邮箱', 'email', { value: actor.login, maxLength: 180 })]
+            ? [loginField(actor.login)]
             : []),
           field('currentPassword', '当前密码', 'password', {
             maxLength: 128,
             autocomplete: 'current-password',
           }),
-          field('newPassword', actor.role === 'super_admin' ? '新密码（至少 6 位，留空保留）' : '新密码（至少 12 位，留空保留）', 'password', {
-            minLength: actor.role === 'super_admin' ? 6 : 12,
+          field('newPassword', '新密码（至少 6 位，留空保留）', 'password', {
+            minLength: 6,
             maxLength: 128,
             required: false,
           }),
@@ -368,7 +373,7 @@ function memberActions(member, path, canManageLogin, actor) {
     status = active ? 'suspended' : 'active'
   const actions = []
   if (canManageLogin) actions.push(
-    button('修改登录邮箱', () => editMemberLogin(path, member)),
+    button('修改登录账号', () => editMemberLogin(path, member)),
     button('重置密码', () => resetPassword(path, member)),
   )
   actions.push(
@@ -388,7 +393,7 @@ async function renderStaff(data, version) {
   if (version !== renderVersion) return
   el('summary').textContent = '共 ' + total + ' 人'
   const filter = node('form', undefined, 'staff-filter')
-  const name = node('label', '搜索公司、姓名或邮箱')
+  const name = node('label', '搜索公司、姓名或登录账号')
   const input = node('input')
   input.type = 'search'
   input.maxLength = 120

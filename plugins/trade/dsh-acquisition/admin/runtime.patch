@@ -16,6 +16,12 @@
 +        const seats = operation === "member.create" || operation === "member.update" ? await lockCompanySeats(connection, tenantId) : null;
 @@ -338,0 +343 @@
 +          seats!.requireFree();
+@@ -340 +345 @@
+-          if (!name || !email || password.length < 8 || !roleId) throw Object.assign(new Error("成员姓名、邮箱、密码和角色不能为空"), { status: 400 });
++          if (!name || !email || password.length < 6 || !roleId) throw Object.assign(new Error("请填写姓名、登录账号、至少 6 位的密码和角色"), { status: 400 });
+@@ -342 +347 @@
+-          const [existing] = await connection.query(`SELECT id FROM users WHERE email = ? LIMIT 1`, [email]); if (one(existing)) throw Object.assign(new Error("邮箱已被使用"), { status: 409 });
++          const [existing] = await connection.query(`SELECT id FROM users WHERE email = ? LIMIT 1`, [email]); if (one(existing)) throw Object.assign(new Error("登录账号已被使用"), { status: 409 });
 @@ -344 +349 @@
 -          const legacyRole = ["sales", "manager", "admin"].includes(role.code) ? role.code : "sales";
 +          const legacyRole = protectedRoleTemplate(role.code) ?? (["sales", "manager", "admin"].includes(role.code) ? role.code : "sales");
@@ -31,7 +37,7 @@
 @@ -21,0 +23,5 @@
 +  /** Replaces a company member's password and returns the new credential once. */
 +  resetMemberPassword(actor: SessionUser, tenantId: string, userId: string, context?: AuditContext, password?: string): Promise<{ email: string; password: string }>;
-+  /** Changes the member's login email and invalidates existing sessions. */
++  /** Changes the member's login identifier and invalidates existing sessions. */
 +  changeMemberLoginEmail(actor: SessionUser, tenantId: string, userId: string, email: string, context?: AuditContext): Promise<{ email: string }>;
 +  setSeatLimit(actor: SessionUser, tenantId: string, limit: number, context?: AuditContext): Promise<Record<string, unknown>>;
 @@ -114,0 +121,21 @@
@@ -56,8 +62,14 @@
 +    if (!member) fail(404, "员工不存在或不属于该公司");
 +    return work(connection, operatorId, member);
 +  });
+@@ -246 +273 @@
+-      if (!name || !/^\S+@\S+\.\S+$/u.test(email) || password.length < 12) fail(400, "管理员姓名、邮箱或初始密码不符合要求");
++      if (!name || !email || password.length < 6) fail(400, "请填写管理员姓名、登录账号和至少 6 位的初始密码");
 @@ -250,0 +278 @@
 +        (await lockCompanySeats(connection, tenantId)).requireFree();
+@@ -254 +282 @@
+-        if (duplicateEmail) fail(409, "该邮箱已被使用");
++        if (duplicateEmail) fail(409, "该登录账号已被使用");
 @@ -265,0 +294,36 @@
 +      });
 +    },
@@ -81,7 +93,7 @@
 +          "UPDATE users SET email = ?, auth_version = auth_version + 1 WHERE id = ? AND team_id = ?",
 +          [email, userId, tenantId]);
 +        await writeAudit(connection, operatorId, "platform.tenant.member.email.change", "tenant_membership",
-+          member.id, tenantId, "平台管理员修改员工登录邮箱", { userId }, context);
++          member.id, tenantId, "平台管理员修改员工登录账号", { userId }, context);
 +        return { email };
 +      });
 +    },

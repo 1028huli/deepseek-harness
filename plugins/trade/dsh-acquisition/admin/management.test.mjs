@@ -64,6 +64,9 @@ test(
         },
       ]),
     )
+    accounts.a.email = '业务组-' + suffix
+    accounts.a.password = randomBytes(3).toString('hex')
+    for (const member of [accounts.x, accounts.y]) member.password = randomBytes(3).toString('hex')
     const companies = {}
     for (const [k, seats] of [
       ['a', 2],
@@ -81,6 +84,11 @@ test(
           }),
           201,
         ).body.tenant.id
+      if (k === 'a') {
+        const path = 'companies/' + id + '/admin'
+        check(await request(admin, path, 'POST', { ...accounts.a, password: 'short' }), 400)
+        check(await request(admin, path, 'POST', { ...accounts.a, email: 'bad name' }), 400)
+      }
       if (!old?.memberCount)
         check(await request(admin, 'companies/' + id + '/admin', 'POST', accounts[k]), 201)
       companies[k] = id
@@ -100,6 +108,8 @@ test(
     )
     check(await request(a, 'companies/' + companies.a + '/seats', 'PATCH', { seatLimit: 99 }), 403)
     const memberPath = 'companies/' + companies.a + '/members'
+    check(await request(a, memberPath, 'POST', { ...accounts.x, password: 'short', roleId }), 400)
+    check(await request(a, memberPath, 'POST', { ...accounts.x, email: accounts.a.email.toUpperCase(), roleId }), 409)
     const both = await Promise.all(
       [accounts.x, accounts.y].map((d) => request(a, memberPath, 'POST', { ...d, roleId })),
     )
@@ -503,7 +513,7 @@ test(
     check(await request(a, memberLoginPath, 'PATCH', { email: platformEmail }), 403)
     check(await request(admin, 'companies/' + companies.b + '/members/' + active.id, 'PATCH', { email: platformEmail }), 404)
     check(await request(admin, memberLoginPath, 'PATCH', { email: accounts.b.email }), 409)
-    check(await request(admin, memberLoginPath, 'PATCH', { email: 'invalid-email' }), 400)
+    check(await request(admin, memberLoginPath, 'PATCH', { email: 'invalid login' }), 400)
     check(await request(generatedSession, 'account'), 200)
     assert.equal(check(await request(admin, memberLoginPath, 'PATCH', { email: platformEmail.toUpperCase() }), 200).body.email, platformEmail)
     check(await request(generatedSession, 'account'), 401)
@@ -530,8 +540,23 @@ test(
     assert(allStaff.rows.some((member) => member.teamId === companies.a))
     assert(allStaff.rows.some((member) => member.teamId === companies.b))
     assert(!JSON.stringify(allStaff).includes(credentials.password))
-    const newPassword = randomBytes(18).toString('base64url')
-    const newEmail = 'renamed-' + suffix + '@example.invalid'
+    const newPassword = randomBytes(3).toString('hex')
+    for (const [session, currentPassword] of [
+      [admin, password],
+      [a, accounts.a.password],
+      [current, credentials.password],
+    ]) {
+      check(await request(session, 'account', 'PATCH', { currentPassword, newPassword: 'short' }), 400)
+    }
+    const companyUpdate = check(
+      await request(a, 'account', 'PATCH', {
+        currentPassword: accounts.a.password,
+        newPassword: randomBytes(3).toString('hex'),
+      }),
+      200,
+    )
+    check(await request(companyUpdate.cookie, 'account'), 200)
+    const newEmail = '1' + String(parseInt(suffix, 16)).padStart(10, '0').slice(-10)
     check(
       await request(current, 'account', 'PATCH', {
         email: newEmail,

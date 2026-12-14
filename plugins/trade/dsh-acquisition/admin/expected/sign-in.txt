@@ -9,7 +9,7 @@
   - heading "账号登录" [level=1]
   - text: 登录账号
   - textbox "登录账号":
-    - /placeholder: 邮箱或用户名
+    - /placeholder: 用户名、手机号或邮箱
   - text: 密码
   - textbox "密码":
     - /placeholder: 请输入密码

@@ -26,10 +26,13 @@ const readSessionToken = (req) =>
 const handle = (fn) => (req, res, next) => fn(req, res, next).catch(next)
 const bad = (status, message) => Object.assign(new Error(message), { status })
 const seats = z.number().int().min(1).max(10000)
+// Keep the email field on the wire and in existing rows for all login identifiers.
+const loginName = z.string().trim().toLowerCase().min(1).max(180).regex(/^[^\s\p{Cc}\p{Cf}]+$/u)
+const newAccountPassword = z.string().min(6).max(128)
 const account = z.object({
   name: z.string().trim().min(1).max(100),
-  email: z.string().trim().email().max(180),
-  password: z.string().min(12).max(128),
+  email: loginName,
+  password: newAccountPassword,
 })
 const login = z.object({
   email: z.string().trim().toLowerCase().min(1).max(180),
@@ -37,11 +40,11 @@ const login = z.object({
   workspace: z.literal('owner').optional(),
 })
 const memberUpdate = z.union([
-  z.object({ email: z.string().trim().toLowerCase().email().max(180) }).strict(),
+  z.object({ email: loginName }).strict(),
   z.object({ status: z.enum(['active', 'suspended']) }).strict(),
 ])
 const memberPasswordReset = z.object({
-  password: z.union([z.literal(''), z.string().min(6).max(128)]).optional(),
+  password: z.union([z.literal(''), newAccountPassword]).optional(),
 }).strict()
 const platformLoginConfig = z.object({
   alias: z.string().regex(/^[a-z][a-z0-9_-]{1,63}$/),
@@ -220,6 +223,10 @@ export async function apply(ctx) {
       userId,
       version,
     ])
+  function checkLoginName(data) {
+    if (platformLogin && data.email === platformLogin.alias) throw bad(409, '该登录账号已被使用')
+    return data
+  }
   const aliasFor = (actor) => (platformLogin?.userId === actor.id ? platformLogin.alias : undefined)
   app.post(
     api + '/login',
@@ -306,8 +313,8 @@ export async function apply(ctx) {
       const input = z
         .object({
           currentPassword: z.string().min(1).max(128),
-          email: z.string().trim().toLowerCase().email().max(180).optional(),
-          newPassword: z.string().min(actor.role === 'super_admin' ? 6 : 12).max(128).optional(),
+          email: loginName.optional(),
+          newPassword: newAccountPassword.optional(),
         })
         .strict()
         .parse(req.body)
@@ -319,6 +326,7 @@ export async function apply(ctx) {
       if (!user) throw bad(401, '登录已失效')
       if (!(await verifyPassword(user.password_hash, input.currentPassword)).valid)
         throw bad(422, '当前密码不正确')
+      checkLoginName(input)
       const email = input.email ?? user.email
       if (email === user.email && input.newPassword === undefined) return res.json({ ok: true })
       const passwordHash = input.newPassword
@@ -463,7 +471,7 @@ export async function apply(ctx) {
           await platform.bootstrapTenantAdmin(
             res.locals.actor,
             req.params.id,
-            account.parse(req.body),
+            checkLoginName(account.parse(req.body)),
           ),
         )
     }),
@@ -471,7 +479,7 @@ export async function apply(ctx) {
   app.post(
     api + '/companies/:id/members',
     handle(async (req, res) => {
-      const body = account.extend({ roleId: z.string().min(1).max(90) }).parse(req.body)
+      const body = checkLoginName(account.extend({ roleId: z.string().min(1).max(90) }).parse(req.body))
       res.status(201).json(
         await members.mutate(res.locals.actor, 'member.create', {
           ...body,
@@ -495,6 +503,7 @@ export async function apply(ctx) {
     handle(async (req, res) => {
       const input = memberUpdate.parse(req.body)
       if ('email' in input) {
+        checkLoginName(input)
         return res.json(await platform.changeMemberLoginEmail(
           res.locals.actor, req.params.id, req.params.user, input.email, { ip: req.ip },
         ))
@@ -569,7 +578,7 @@ export async function apply(ctx) {
     if (err.name === 'ZodError')
       return res.status(400).json({ message: '请检查输入格式、长度和人数上限' })
     if (err.code === 'ER_DUP_ENTRY')
-      return res.status(409).json({ message: '公司编码或登录邮箱已被使用' })
+      return res.status(409).json({ message: '公司编码或登录账号已被使用' })
     if (!err.status || err.status >= 500)
       ctx.logger.warn('Company administration failed: ' + (err.code || err.name))
     res.status(err.status || 500).json({
