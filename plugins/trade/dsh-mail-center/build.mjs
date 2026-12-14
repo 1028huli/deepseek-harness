@@ -13,6 +13,7 @@ for(const [patch,marker] of [
   ['company-inbox.patch','function bindMailCenterMarkUnread('],
   ['geeksend-account.patch','let companyMailboxMode'],
   ['website-inquiry.patch','MC_INQUIRY_DRAFT_PREFIX'],
+  ['company-personalize.patch','function mcPersonalizeContent('],
 ]){
   if(!readFileSync(compose,'utf8').includes(marker)){
     execFileSync('patch',['--batch','--forward','-p1','-i',fileURLToPath(new URL(patch,import.meta.url))],{cwd:base,stdio:'inherit'})

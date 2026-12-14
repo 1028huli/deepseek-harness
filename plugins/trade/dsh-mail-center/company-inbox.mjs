@@ -1,6 +1,7 @@
 import { desktopApi, desktopSession } from '../dsh-acquisition/desktop-settings.mjs'
 
 import { companyMailRoute } from '../dsh-acquisition/company-mail.mjs'
+import { personalizeMail } from './company-personalize.mjs'
 import { companyMailStatistics } from './company-statistics.mjs'
 
 const boxKey = "SHA2(LOWER(TRIM(b.email)),256)"
@@ -94,16 +95,16 @@ function cloudMessage(row,account) {
     toAddresses:row.recipient?[row.recipient]:[],ccAddresses:[],sizeBytes:0,entityType:'',entityId:'',matchSource:'',localBodyAvailable:false}
 }
 
-async function readBody(req) {
+async function readBody(req,limit=32768) {
   let size=0
   const chunks=[]
   for await (const chunk of req) {
     size+=chunk.length
-    if(size>32768) throw fail(413,'邮箱设置过长')
+    if(size>limit) throw fail(413,'提交的内容过长')
     chunks.push(chunk)
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) }
-  catch (error) { throw fail(400,'邮箱设置格式错误') }
+  catch (error) { throw fail(400,'提交的内容格式错误') }
 }
 
 /** Relay only the newly entered credential, never a credential read from storage. */
@@ -135,6 +136,12 @@ export function companyMailboxApi(settings,pool,config,service) {
   const statistics=companyMailStatistics(settings,service,send,async id=>
     isCloud(id)?id.slice(cloudPrefix.length):(await findLocalMessage(pool,config,id))?.key)
   return async function route(req,res,url,path) {
+    if(path==='/api/mail-center/personalize'){
+      if(req.method!=='POST')throw fail(405,'请使用写邮件面板生成邮件')
+      res.setHeader('Cache-Control','no-store')
+      const draft=await personalizeMail(settings,await readBody(req,384*1024))
+      return send(res,draft)
+    }
     const provider='/api/mail-center/geeksend'
     if(path===provider || path.startsWith(provider+'/')){
       const data=await companyMailRoute(settings,req.method,path.slice(provider.length))

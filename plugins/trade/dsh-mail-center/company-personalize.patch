@@ -1,0 +1,74 @@
+--- a/src/modules/mail-center.ts
++++ b/src/modules/mail-center.ts
+@@ -3428,4 +3428,11 @@
+
+-/** 千人千面生成：单次请求覆盖「背调核对（缺就补跑）→ CLI 结合背调与当前内容改写」，
+- *  按耗时分阶段换按钮文案，成功后回填主题与正文（署名尾缀重新补上）。 */
++/** Only include the editable text, excluding signatures and quoted correspondence. */
++function mcPersonalizeContent(editor: HTMLElement) {
++  const copy = editor.cloneNode(true) as HTMLElement;
++  copy.querySelectorAll("[data-mc-signature],.mc-quote-block").forEach(node => node.remove());
++  copy.querySelectorAll("br").forEach(node => node.replaceWith("\n"));
++  copy.querySelectorAll("div,p,li").forEach(node => node.append("\n"));
++  return (copy.textContent || "").replace(/(?:^|\n)--\n[\s\S]*$/, "").trim();
++}
++
+ async function runMailCenterPersonalize(btn: HTMLButtonElement) {
+@@ -3437,4 +3444,23 @@
+   const editor = qs<HTMLElement>("#mcComposeBody");
+-  // 署名尾缀不参与改写，发送时统一再补
+-  const content = (editor ? (editor.innerText || "") : "").replace(/\n--\n[\s\S]*$/, "").trim();
++  if (!editor || !toBox || companyMailboxMode === undefined) {
++    toast("请刷新邮箱列表后再生成", "warn");
++    return;
++  }
++  const originalHtml = editor.innerHTML;
++  const sender = qs<HTMLSelectElement>("#mcComposeMailbox")?.value;
++  const content = mcPersonalizeContent(editor);
++  const changed = () => !btn.isConnected || qs("#mcComposeBody") !== editor ||
++    editor.innerHTML !== originalHtml || mcChipsValue(toBox) !== to ||
++    qs<HTMLInputElement>("#mcComposeSubject")?.value.trim() !== subject ||
++    qs<HTMLSelectElement>("#mcComposeMailbox")?.value !== sender;
++  const rewrite = companyMailboxMode && Boolean(subject || content);
++  if (rewrite) {
++    const ok = await confirmAction({
++      title: "使用公司模型改写邮件？",
++      message: "当前主题和正文文本会交给公司模型处理。附件、签名和引用邮件不会提交。生成后可继续编辑，邮件不会自动发送。",
++      confirmLabel: "改写邮件",
++      tone: "warning"
++    });
++    if (!ok || changed() || mailCenterState.composeSending) return;
++  }
+   mailCenterState.composeSending = true;
+@@ -3442,3 +3468,3 @@
+   btn.classList.add("is-busy");
+-  const stages = ["背调核对中…", "正在结合背调改写…", "千人千面打磨中…"];
++  const stages = companyMailboxMode ? ["匹配客户中…", "公司模型写信中…"] : ["背调核对中…", "正在结合背调改写…", "千人千面打磨中…"];
+   let stageIndex = 0;
+@@ -3460,3 +3486,3 @@
+       "/api/mail-center/personalize",
+-      { method: "POST", body: JSON.stringify({ to, subject, content, lang: "" }) }
++      { method: "POST", body: JSON.stringify({ to, subject, content, lang: "", ...(rewrite && { rewrite }) }) }
+     );
+@@ -3464,3 +3490,6 @@
+       toast(result.message || "背调任务已排队，稍后再点一次", "warn");
+-      finish();
++      return;
++    }
++    if (changed()) {
++      toast("草稿已变化，已保留当前内容，请重新生成", "warn");
+       return;
+@@ -3487,2 +3516,6 @@
+     const research = result.research;
++    if (companyMailboxMode) {
++      toast(research?.matched ? "已结合客户资料生成草稿" : "未匹配到客户，已生成通用草稿", "success");
++      return;
++    }
+     toast(research?.matched
+@@ -3490,5 +3523,5 @@
+       : "收件邮箱未匹配到客户/线索，已按邮件内容生成", "success");
+-    finish();
+   } catch (error) {
+     toast(error instanceof Error ? error.message : "千人千面生成失败", "error");
++  } finally {
+     finish();

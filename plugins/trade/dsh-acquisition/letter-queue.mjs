@@ -1,7 +1,7 @@
 /** Device-owned outreach queue. Only the company API supplies enterprise customer records. */
 import { createHash, randomUUID } from 'node:crypto'
-import { desktopApi, desktopSession } from './desktop-settings.mjs'
-import { companyReceipts,companyRead } from './company-mail.mjs'
+import { desktopSession } from './desktop-settings.mjs'
+import { companyReceipts,companyRead,writeCompanyMail } from './company-mail.mjs'
 import { requestLetterMail } from './letter-mail.mjs'
 import { emailVerificationMessages,emailVerificationRecords } from './email-verification.mjs'
 import { readPipeline } from './pipeline.mjs'
@@ -24,22 +24,7 @@ export function letterSource(pool,desktop,owner,team,configured) {
     receipts:options=>companyReceipts(desktop,options),
     history:desktop ? ()=>companyReceipts(desktop) : undefined,
     mail:request=>requestLetterMail(process,request),
-    async write(prompt){
-      const session=desktopSession(desktop.home)
-      if(!session?.actor?.id || session.actor.role==='super_admin')throw problem(401,'请重新登录公司账号')
-      const options={token:session.token,modelOwner:session.actor.id}
-      const {json}=await desktopApi(desktop,'models',options)
-      if(json.owner!==session.actor.id || json.platform || !Array.isArray(json.rows))throw problem(403,'公司模型权限已变化')
-      const available=json.rows.filter(row=>row.enabled && row.scope==='company')
-      const model=available.find(row=>row.isDefault) || (available.length===1 && available[0])
-      if(!model)throw problem(409,'请联系管理员设置公司默认模型')
-      if(desktopSession(desktop.home)?.token!==session.token)throw problem(401,'请重新登录公司账号')
-      const result=await desktopApi(desktop,'model-chat',{...options,timeoutMs:57_000,
-        body:{modelId:model.id,request:{messages:[{role:'user',content:prompt}]}}})
-      const text=result.json?.choices?.[0]?.message?.content
-      if(typeof text!=='string' || desktopSession(desktop.home)?.token!==session.token)throw problem(502,'未取得公司模型写信结果')
-      return text
-    },
+    write:prompt=>writeCompanyMail(desktop,prompt),
     async read(){
       if (!desktop) return {owner,team,rows:await readPipeline(pool,owner,team)}
       const session=desktopSession(desktop.home)

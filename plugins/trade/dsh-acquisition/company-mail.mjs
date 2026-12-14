@@ -13,6 +13,28 @@ export async function companyRead(settings,path){
   return json
 }
 
+/** Generate text through the employee's assigned company model, keeping the initiating session pinned. */
+export async function writeCompanyMail(settings,prompt,session=desktopSession(settings.home)){
+  if(!session?.actor?.id || session.actor.role==='super_admin')throw failure(401,'请重新登录公司账号')
+  const checkSession=()=>{
+    if(desktopSession(settings.home)?.token!==session.token)throw failure(401,'公司会话已变化，请重新登录')
+  }
+  checkSession()
+  const options={token:session.token,modelOwner:session.actor.id}
+  const {json}=await desktopApi(settings,'models',options)
+  if(json.owner!==session.actor.id || json.platform || !Array.isArray(json.rows))throw failure(403,'公司模型权限已变化')
+  const available=json.rows.filter(row=>row.enabled && row.scope==='company')
+  const model=available.find(row=>row.isDefault) || (available.length===1 && available[0])
+  if(!model)throw failure(409,'请联系管理员设置公司默认模型')
+  checkSession()
+  const result=await desktopApi(settings,'model-chat',{...options,timeoutMs:57_000,
+    body:{modelId:model.id,request:{messages:[{role:'user',content:prompt}]}}})
+  checkSession()
+  const text=result.json?.choices?.[0]?.message?.content
+  if(typeof text!=='string' || !text.trim())throw failure(502,'未取得公司模型写信结果')
+  return text
+}
+
 /** The company binding grants visibility. Only the mail worker can establish local sendability. */
 export async function companyBindings(settings){
   const {accounts}=await companyRead(settings,'desktop-sync/inbox/bindings')

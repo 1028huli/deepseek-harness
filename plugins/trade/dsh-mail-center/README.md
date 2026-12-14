@@ -4,6 +4,8 @@ English | [中文](README.zh.md)
 
 The Web sidebar plugin mounts the inbox, composer, sending tasks, delivery records, and mailbox settings directly in Harness. The frontend and styles are in `runtime/frontend` and the mail API is in `runtime/backend`. The Host authenticates the owner before forwarding same-origin `/local-mail-center/` requests to the plugin API.
 
+In Company Web, Personalize matches one recipient against visible company records and asks the company model for a draft. If there is no match, it generates a general draft. Rewriting an existing subject or body requires confirmation. Only the editable text and selected customer details go to the model. Attachments, signatures and quoted messages stay on the device. Changes made while waiting take precedence over the result.
+
 Company Web reads delivery reports, response trends, campaign progress, mailbox risk, correspondence and Sent folder counts through the company API. Reports use the signed-in account. Team reports require tenant-wide communication access. Shared dashboard history requires an explicit binding and tenant-wide customer and communication access. Delivery totals count confirmed sends. The Sent folder counts synchronized mailbox copies, which can differ.
 
 When you save a mailbox in Company Web, Mail center creates or updates your [Geeksend mailbox](https://www.geeksend.com/api/#mailbox_create) and checks SMTP and IMAP. One employee can have multiple addresses, each mapped to a distinct provider ID. The Geeksend dialog shows verification status and recent synchronized deliveries. SMTP delivery runs on this device.

@@ -14,6 +14,8 @@
     "dashboard-mail.mjs",
     "dashboard-navigation.patch",
     "company-inbox.mjs",
+    "company-personalize.mjs",
+    "company-personalize.patch",
     "company-statistics.mjs",
     "statistics-email-return-flow.patch",
     "statistics-outreach.patch",
