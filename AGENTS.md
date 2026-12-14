@@ -86,6 +86,8 @@ Package groups: [packages/README.md](packages/README.md). [Experimental status](
 
 除非用户明确要求测试环境，禁止改用3080、演示库、临时配置或直接运行`pnpm dsh web`、`start:web`、`make web`。启动失败时排查原入口。验收公司登录页或带左侧栏的对话工作台，管理后台在侧栏内打开，地址栏保持根路径。
 
+**企业版数据分工。** 修改外贸功能前遵守[云端API与本机数据规范](plugins/trade/AGENTS.md)。账号管理、看板、公司与客户管理、获客数据、邮箱绑定、邮件索引和统计走云端API，客户端禁止直连云数据库。发信在本机执行，正文、附件、草稿、邮箱授权码和AI对话历史留在本机。知识库不接企业API。未经用户明确授权，不发测试邮件。
+
 ```sh
 pnpm install            # node ^24.22.3 || >=26.13.1
 pnpm run clean           # remove build outputs and safe residue from deleted packages
