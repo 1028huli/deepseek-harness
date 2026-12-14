@@ -488,18 +488,36 @@ test(
       ),
       404,
     )
-    const credentials = check(await request(admin, resetPath, 'POST', {}), 200).body
+    let credentials = check(await request(admin, resetPath, 'POST', {}), 200).body
     assert.equal(credentials.email, winner.email)
     assert.notEqual(credentials.password, winner.password)
     check(await request(reactivated, 'overview'), 401)
     check(await request('', 'login', 'POST', winner), 401)
-    assert.equal(
-      check(await request(await login(credentials, 'workspace'), 'overview'), 200).body.actor.id,
-      active.id,
-    )
+    const generatedSession = await login(credentials, 'workspace')
+    assert.equal(check(await request(generatedSession, 'overview'), 200).body.actor.id, active.id)
     const refreshed = check(await request(admin, 'overview?company=' + companies.a), 200).body
     assert(!JSON.stringify(refreshed).includes(credentials.password))
     assert.equal(refreshed.metrics.memberCount, 3)
+    const memberLoginPath = memberPath + '/' + active.id
+    const platformEmail = 'platform-renamed-' + suffix + '@example.invalid'
+    check(await request(a, memberLoginPath, 'PATCH', { email: platformEmail }), 403)
+    check(await request(admin, 'companies/' + companies.b + '/members/' + active.id, 'PATCH', { email: platformEmail }), 404)
+    check(await request(admin, memberLoginPath, 'PATCH', { email: accounts.b.email }), 409)
+    check(await request(admin, memberLoginPath, 'PATCH', { email: 'invalid-email' }), 400)
+    check(await request(generatedSession, 'account'), 200)
+    assert.equal(check(await request(admin, memberLoginPath, 'PATCH', { email: platformEmail.toUpperCase() }), 200).body.email, platformEmail)
+    check(await request(generatedSession, 'account'), 401)
+    check(await request('', 'login', 'POST', credentials), 401)
+    const renamedSession = await login({ ...credentials, email: platformEmail }, 'workspace')
+    assert.equal(check(await request(renamedSession, 'account'), 200).body.login, platformEmail)
+    const chosenPassword = randomBytes(4).toString('base64url')
+    check(await request(admin, resetPath, 'POST', { password: 'short' }), 400)
+    check(await request(renamedSession, 'account'), 200)
+    const priorPassword = credentials.password
+    credentials = check(await request(admin, resetPath, 'POST', { password: chosenPassword }), 200).body
+    assert.deepEqual(credentials, { email: platformEmail, password: chosenPassword })
+    check(await request(renamedSession, 'account'), 401)
+    check(await request('', 'login', 'POST', { email: platformEmail, password: priorPassword }), 401)
     const current = await login(credentials, 'workspace')
     const priorSession = await login(credentials, 'workspace')
     check(await request(current, 'account'), 200)

@@ -28,37 +28,61 @@
 +import { createHash, randomBytes, randomUUID } from "node:crypto";
 @@ -2,0 +3 @@
 +import { lockCompanySeats } from "./company-seats.js";
-@@ -21,0 +23,3 @@
+@@ -21,0 +23,5 @@
 +  /** Replaces a company member's password and returns the new credential once. */
-+  resetMemberPassword(actor: SessionUser, tenantId: string, userId: string, context?: AuditContext): Promise<{ email: string; password: string }>;
++  resetMemberPassword(actor: SessionUser, tenantId: string, userId: string, context?: AuditContext, password?: string): Promise<{ email: string; password: string }>;
++  /** Changes the member's login email and invalidates existing sessions. */
++  changeMemberLoginEmail(actor: SessionUser, tenantId: string, userId: string, email: string, context?: AuditContext): Promise<{ email: string }>;
 +  setSeatLimit(actor: SessionUser, tenantId: string, limit: number, context?: AuditContext): Promise<Record<string, unknown>>;
-@@ -250,0 +255 @@
+@@ -114,0 +121,21 @@
++}
++
++async function manageMemberLogin<T>(
++  pool: mysql.Pool, actor: SessionUser, tenantId: string, userId: string,
++  work: (connection: mysql.PoolConnection, operatorId: string, member: { id: string; email: string }) => Promise<T>,
++) {
++  if (actor.role !== "super_admin") fail(403, "仅平台管理员可以修改成员登录信息");
++  return withTransaction(pool, async (connection) => {
++    const operatorId = await requirePlatformPermission(connection, actor, "platform.tenant.member.manage");
++    const [[tenant]] = await connection.execute<mysql.RowDataPacket[]>(
++      "SELECT id FROM tenants WHERE id = ? FOR UPDATE", [tenantId]);
++    if (!tenant) fail(404, "公司不存在");
++    const [[member]] = await connection.execute<(mysql.RowDataPacket & { id: string; email: string })[]>(
++      `SELECT tm.id, u.email FROM tenant_memberships tm
++       JOIN users u ON u.id = tm.user_id AND u.team_id = tm.tenant_id
++       WHERE tm.tenant_id = ? AND tm.user_id = ?
++         AND tm.status IN ('active', 'suspended') AND u.status IN ('active', 'disabled')
++         AND u.role <> 'super_admin' FOR UPDATE`, [tenantId, userId]);
++    if (!member) fail(404, "员工不存在或不属于该公司");
++    return work(connection, operatorId, member);
++  });
+@@ -250,0 +278 @@
 +        (await lockCompanySeats(connection, tenantId)).requireFree();
-@@ -265,0 +271,36 @@
+@@ -265,0 +294,36 @@
 +      });
 +    },
 +
-+    async resetMemberPassword(actor, tenantId, userId, context) {
-+      if (actor.role !== "super_admin") fail(403, "仅平台管理员可以重置员工密码");
-+      return withTransaction(pool, async (connection) => {
-+        const operatorId = await requirePlatformPermission(connection, actor, "platform.tenant.member.manage");
-+        const [[tenant]] = await connection.execute<mysql.RowDataPacket[]>(
-+          "SELECT id FROM tenants WHERE id = ? FOR UPDATE", [tenantId]);
-+        if (!tenant) fail(404, "公司不存在");
-+        const [[member]] = await connection.execute<mysql.RowDataPacket[]>(
-+          `SELECT tm.id, u.email FROM tenant_memberships tm
-+           JOIN users u ON u.id = tm.user_id AND u.team_id = tm.tenant_id
-+           WHERE tm.tenant_id = ? AND tm.user_id = ?
-+             AND tm.status IN ('active', 'suspended') AND u.status IN ('active', 'disabled')
-+             AND u.role <> 'super_admin' FOR UPDATE`, [tenantId, userId]);
-+        if (!member) fail(404, "员工不存在或不属于该公司");
-+        const password = randomBytes(18).toString("base64url");
++    async resetMemberPassword(actor, tenantId, userId, context, suppliedPassword) {
++      return manageMemberLogin(pool, actor, tenantId, userId, async (connection, operatorId, member) => {
++        const password = suppliedPassword ?? randomBytes(18).toString("base64url");
 +        await connection.execute(
 +          "UPDATE users SET password_hash = ?, auth_version = auth_version + 1 WHERE id = ? AND team_id = ?",
 +          [await hashPassword(password), userId, tenantId]);
 +        await writeAudit(connection, operatorId, "platform.tenant.member.password.reset", "tenant_membership",
 +          member.id, tenantId, "平台管理员重置员工密码", { userId }, context);
-+        return { email: String(member.email), password };
++        return { email: member.email, password };
++      });
++    },
++
++    async changeMemberLoginEmail(actor, tenantId, userId, email, context) {
++      return manageMemberLogin(pool, actor, tenantId, userId, async (connection, operatorId, member) => {
++        if (email === member.email) return { email };
++        await connection.execute(
++          "UPDATE users SET email = ?, auth_version = auth_version + 1 WHERE id = ? AND team_id = ?",
++          [email, userId, tenantId]);
++        await writeAudit(connection, operatorId, "platform.tenant.member.email.change", "tenant_membership",
++          member.id, tenantId, "平台管理员修改员工登录邮箱", { userId }, context);
++        return { email };
 +      });
 +    },
 +

@@ -209,11 +209,22 @@ function resetPassword(path, member) {
   details.append(node('p', member.email), node('p', '重置后旧密码和现有登录会话立即失效。'))
   form(
     '重置密码 · ' + member.name,
-    [],
-    async () => ({
-      credential: await api(path + '/members/' + member.id + '/reset-password', 'POST', {}),
+    [field('password', '新密码（至少 6 位，留空自动生成）', 'password', {
+      required: false, minLength: 6, maxLength: 128,
+    })],
+    async ({ password }) => ({
+      credential: await api(path + '/members/' + member.id + '/reset-password', 'POST',
+        password ? { password } : {}),
     }),
-    { details, label: '生成新密码', busy: '正在重置…' },
+    { details, label: '重置密码', busy: '正在重置…' },
+  )
+}
+function editMemberLogin(path, member) {
+  form(
+    '修改登录邮箱 · ' + member.name,
+    [field('email', '登录邮箱', 'email', { maxLength: 180, value: member.email })],
+    ({ email }) => api(path + '/members/' + member.id, 'PATCH', { email }),
+    { details: node('p', '保存后该成员需要使用新邮箱重新登录。', 'facts') },
   )
 }
 function action(text, fn) {
@@ -351,12 +362,15 @@ function openModels(companyId) {
   window.parent.postMessage({ type: 'trade-admin:open-models', companyId }, window.location.origin)
 }
 const roleLabel = { admin: '公司管理员', manager: '销售经理', sales: '业务员' }
-function memberActions(member, path, allowReset, actor) {
+function memberActions(member, path, canManageLogin, actor) {
   if (member.id === actor.id || member.status === 'deleted') return []
   const active = member.status === 'active',
     status = active ? 'suspended' : 'active'
   const actions = []
-  if (allowReset) actions.push(button('重置密码', () => resetPassword(path, member)))
+  if (canManageLogin) actions.push(
+    button('修改登录邮箱', () => editMemberLogin(path, member)),
+    button('重置密码', () => resetPassword(path, member)),
+  )
   actions.push(
     button(active ? '停用' : '启用', () =>
       form((active ? '停用' : '启用') + ' · ' + member.name, [], () =>

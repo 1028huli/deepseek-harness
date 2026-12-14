@@ -36,6 +36,13 @@ const login = z.object({
   password: z.string().min(1).max(128),
   workspace: z.literal('owner').optional(),
 })
+const memberUpdate = z.union([
+  z.object({ email: z.string().trim().toLowerCase().email().max(180) }).strict(),
+  z.object({ status: z.enum(['active', 'suspended']) }).strict(),
+])
+const memberPasswordReset = z.object({
+  password: z.union([z.literal(''), z.string().min(6).max(128)]).optional(),
+}).strict()
 const platformLoginConfig = z.object({
   alias: z.string().regex(/^[a-z][a-z0-9_-]{1,63}$/),
   userId: z.string().min(1).max(64),
@@ -476,18 +483,23 @@ export async function apply(ctx) {
   app.post(
     api + '/companies/:id/members/:user/reset-password',
     handle(async (req, res) => {
-      z.object({}).strict().parse(req.body)
+      const { password } = memberPasswordReset.parse(req.body)
       res.json(
-        await platform.resetMemberPassword(res.locals.actor, req.params.id, req.params.user, {
-          ip: req.ip,
-        }),
+        await platform.resetMemberPassword(res.locals.actor, req.params.id, req.params.user,
+          { ip: req.ip }, password || undefined),
       )
     }),
   )
   app.patch(
     api + '/companies/:id/members/:user',
     handle(async (req, res) => {
-      const status = z.enum(['active', 'suspended']).parse(req.body.status)
+      const input = memberUpdate.parse(req.body)
+      if ('email' in input) {
+        return res.json(await platform.changeMemberLoginEmail(
+          res.locals.actor, req.params.id, req.params.user, input.email, { ip: req.ip },
+        ))
+      }
+      const { status } = input
       if (res.locals.actor.id === req.params.user && status === 'suspended')
         throw bad(409, '不能停用当前账号')
       res.json(
