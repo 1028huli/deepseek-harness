@@ -1,0 +1,26 @@
+{
+  "catalog": [
+    { "name": "火山", "badge": "公司" },
+    { "name": "备用", "badge": "个人" }
+  ],
+  "tool": {
+    "choices": [{
+      "finish_reason": "tool_calls",
+      "message": {
+        "content": null,
+        "tool_calls": [{ "id": "call-1", "type": "function", "function": { "name": "read_fixture", "arguments": "{}" } }]
+      }
+    }]
+  },
+  "answer": {
+    "choices": [{ "finish_reason": "stop", "message": { "content": "结果是 2" } }],
+    "usage": { "prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16 }
+  },
+  "events": [
+    { "type": "block-start", "index": 0, "blockType": "text" },
+    { "type": "text-delta", "index": 0, "text": "结果是 2" },
+    { "type": "block-end", "index": 0, "block": { "type": "text", "text": "结果是 2" } },
+    { "type": "usage", "usage": { "inputTokens": 12, "outputTokens": 4, "totalTokens": 16 } },
+    { "type": "finish", "reason": { "kind": "stop" } }
+  ]
+}

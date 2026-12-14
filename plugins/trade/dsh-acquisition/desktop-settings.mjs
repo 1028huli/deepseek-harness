@@ -53,8 +53,11 @@ export function bindDesktop(home, actor) {
   return existing?.id===identity.id && existing.teamId===identity.teamId
 }
 
+/** Time allowed for a company API exchange outside any upstream model processing. */
+export const desktopApiTimeoutMs = 12_000
+
 /** Request a company API response without exposing the remote session to the browser. */
-export function desktopApiResponse(settings, path, { token, body, signal, method, modelOwner, keyOwner, accept, idempotencyKey, lastEventId, timeoutMs=12000 }={}) {
+export function desktopApiResponse(settings, path, { token, body, signal, method, modelOwner, keyOwner, accept, idempotencyKey, lastEventId, timeoutMs=desktopApiTimeoutMs }={}) {
   return fetch(settings.server+'/trade-admin/api/'+path,{
     method:method ?? (body===undefined?'GET':'POST'),redirect:'error',
     headers:{

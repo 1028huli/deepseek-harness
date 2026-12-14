@@ -20,8 +20,9 @@ const tokenFrom=cookies=>cookies.map(cookie=>/^trade_admin_session=([0-9a-f]{64}
  * @param ctx Cordis context supplying the local Web server and connection services.
  * @param home Harness data directory for this installation.
  * @param settings Company API settings, resolved from this installation when omitted.
+ * @param models Managed chat adapter supplied by the Trade Web profile.
  */
-export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
+export function applyDesktopClient(ctx, home, settings=desktopSettings(home), models) {
   if (!settings) throw Error('Desktop mode requires a configured HTTPS server')
   const sync=createDesktopSync(settings,createPool,
     code=>ctx.logger.warn('公司邮件同步失败：'+code))
@@ -31,8 +32,10 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
   })
   const app=express()
   const browser=companyBrowserSession(ctx,home)
+  models?.bind(desktopSession(home))
   function saveSession(session) {
     writeDesktopFile(home,'desktop-session.json',session)
+    models?.bind(session)
     browser.setSession(session)
   }
   function owner(req) {
@@ -152,6 +155,7 @@ export function applyDesktopClient(ctx, home, settings=desktopSettings(home)) {
       if (response.status===401) saveSession({})
       const token=tokenFrom(response.headers.getSetCookie())
       if (response.ok && token) saveSession({...session,token,expiresAt:Date.now()+8*3600000})
+      if (response.ok && (path==='models' || path.startsWith('models/'))) models?.refreshCatalog()
     }
     if (!response.headers.get('content-type')?.includes('application/json'))
       return res.status(response.ok?502:response.status).json({message:'公司服务器暂时无法完成请求'})

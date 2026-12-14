@@ -1,3 +1,4 @@
+import { provider as nativeProvider, registerManagedModels } from './managed-models.mjs'
 import { applyDesktopClient } from './desktop-client.mjs'
 import { desktopSettings } from '../desktop-settings.mjs'
 import { readFileSync } from 'node:fs'
@@ -52,16 +53,23 @@ const platformLoginConfig = z.object({
 })
 const publicDir = fileURLToPath(new URL('./web/', import.meta.url))
 
-/** Serves company administration under a separate login from the local DSH owner. */
-export async function apply(ctx) {
+/** Serve company administration under a separate login from the local DSH owner.
+ * @param ctx - Host services for the Web profile.
+ * @param config - Local capacity budget for company and personal models.
+ */
+export async function apply(ctx, config) {
   const dshHome = process.env.DSH_HOME || join(homedir(), '.dsh')
   const desktop = desktopSettings(dshHome)
+  const modelsChanged = () => ctx.emit('llm/models-updated', nativeProvider)
   if (desktop) {
-    return applyDesktopClient(ctx, dshHome, desktop)
+    const { DesktopModels } = await import('./desktop-models.mjs')
+    const models = new DesktopModels(desktop, modelsChanged, config)
+    registerManagedModels(ctx, models)
+    return applyDesktopClient(ctx, dshHome, desktop, models)
   }
   const [
     { arkKeyRoutes }, { arkRelay }, { connectArkSkills },
-    { TradeNativeModels, provider: nativeProvider }, { completeAssistantChat, modelRoutes },
+    { TradeNativeModels }, { completeAssistantChat, modelRoutes },
     { businessRoutes }, { loadDashboardBinding, operationsProgressAccess }, { ensureKnowledgeSchema, workspaceKnowledge },
     { desktopHookRoutes, desktopSyncRoutes, ensureDesktopSyncSchema },
     { activeTradeAccount, verifyPassword, hashPassword, createIamManagementService,
@@ -100,9 +108,7 @@ export async function apply(ctx) {
     return null
   })
   const encryptionKey = Buffer.from(modelKey, 'hex')
-  const nativeModels = new TradeNativeModels(pool, encryptionKey, () => {
-    ctx.emit('llm/models-updated', nativeProvider)
-  })
+  const nativeModels = new TradeNativeModels(pool, encryptionKey, modelsChanged, config)
   const platform = createPlatformOperationsService(pool)
   const members = createIamManagementService(pool)
   const app = express()
@@ -609,25 +615,7 @@ export async function apply(ctx) {
     }),
   )
   ctx.effect(() => () => pool.end())
-  ctx.effect(() => ctx.llm.registerAdapter([nativeProvider], nativeModels))
-  ctx.effect(() => ctx.provide('agentDefaultModel', {
-    currentSelection: () => nativeModels.currentSelection(),
-    // Session model selections stay in the Session. The company default is changed in administration.
-    async saveSelection() {},
-  }))
-  ctx.on('llm/stream', (options, next) => {
-    if (options.provider === nativeProvider) return next()
-    return (async function* () {
-      yield {
-        type: 'finish',
-        reason: {
-          kind: 'error',
-          failure: { code: 'UNKNOWN_MODEL', message: '请选择公司分配或个人添加的模型' },
-        },
-      }
-    })()
-  })
-  ctx.effect(() => () => nativeModels.clear())
+  registerManagedModels(ctx, nativeModels)
   ctx.effect(() =>
     ctx.webServer.register({
       path: base,

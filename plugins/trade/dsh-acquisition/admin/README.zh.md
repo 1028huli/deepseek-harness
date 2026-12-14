@@ -56,6 +56,10 @@ pnpm dsh web --host 127.0.0.1 --port 3080 --no-open
 
 侧栏底部的平台账号菜单提供账号设置、模型设置和退出登录。这些操作使用企业接口。
 
+在本机企业 Web 客户端，员工从聊天框选择已启用的公司或个人模型。新对话优先使用公司默认模型。公司未指定默认模型时，客户端自动选中唯一启用的公司模型，有多个时由员工选择。旧会话保留原选择。原模型不可用时，在聊天框中重新选择即可继续。插件 `trade-admin` 的 `contextWindow` 用于估算切换模型和压缩历史时的容量，默认预算为 131,072 个 token，可按部署调整。
+
+网关需放行 `GET /trade-admin/api/models` 和 `POST /trade-admin/api/model-chat`。后者同时支持工作台的文字问答和原生会话的模型请求。服务器逐次校验模型权限，使用服务器保管的密钥将请求上下文、工具定义和工具结果转发给模型服务。工具在本机执行，对话历史保存在本机。模型请求体上限为 1 MiB。
+
 在本机 Web 客户端，点击公司行的「配置模型」会打开 Harness 自带的模型编辑器并预选该公司。「账号设置 → 我的模型」使用同一个编辑器管理当前账号的模型。「火山技能密钥」分别管理 Seedream 生图和 Seedance 生视频的密钥。HTTPS 网关按 [desktop-api-routes.mjs](desktop-api-routes.mjs) 放行密钥状态路径的 `GET`，以及两个技能密钥路径的 `PUT` 和 `DELETE`。
 
 在服务器私有的 `trade-admin/database.json` 中设置 `desktopSync` 为 `true`。通过 HTTPS 开放已有的 `/trade-admin/api/login`、`/trade-admin/api/account`、`/trade-admin/api/logout`，以及 `/trade-admin/api/desktop-sync/` 和 `/trade-admin/desktop-hooks/geeksend/`。客户端复用企业会话，同步数据按登录公司和员工隔离。公司管理员在 `/trade-admin/sync` 获取专属回调地址，并配置本公司 Geeksend 的打开、退订和投诉订阅。请把回调地址当作凭据保管。SMTP、IMAP 和 Geeksend 发件配置留在电脑。企业接口无法核对退订时，Geeksend 发信会等待。重试同步记录不会重发邮件。

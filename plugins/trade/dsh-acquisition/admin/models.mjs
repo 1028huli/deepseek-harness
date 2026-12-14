@@ -1,6 +1,7 @@
 import { attributionHeaders } from '@deepseek-ai/dsh-llm'
 import { randomUUID } from 'node:crypto'
 import { seal, open } from './secret.mjs'
+import { modelReply, nativeChat, providerTimeoutMs } from './model-protocol.mjs'
 import {
   createProviderHttpClient,
   isForbiddenNetworkHostname,
@@ -116,7 +117,7 @@ export async function requestModelResponse({ baseUrl, model, apiKey, body, signa
     allowedPathPrefixes: [],
     allowedMethods: ['POST'],
     maxRedirects: 0,
-    timeoutMs: 45_000,
+    timeoutMs: providerTimeoutMs,
     maxResponseBytes: 2 * 1024 * 1024,
   })
   let response
@@ -397,11 +398,18 @@ export function modelRoutes(pool, key) {
     '/model-chat',
     route(async (req, res) => {
       const actor = res.locals.actor
-      const input = chat.parse(req.body)
+      const input = z.union([chat, nativeChat]).parse(req.body)
+      requireModelAccount(req, actor)
       const model = await resolveAllowedModel(pool,key,actor,input.modelId)
       if (!model) throw bad(404, '模型未分配给当前账号，或已停用')
       const abort = new AbortController()
       res.once('close', () => abort.abort())
+      if ('request' in input) {
+        const payload = await requestModelResponse({ ...model, body: input.request, signal: abort.signal })
+        const parsed = modelReply.safeParse(payload)
+        if (!parsed.success) throw bad(502, '模型服务返回的格式不支持会话回复')
+        return res.json(parsed.data)
+      }
       res.json(
         await completePublicModel({
           ...model,
