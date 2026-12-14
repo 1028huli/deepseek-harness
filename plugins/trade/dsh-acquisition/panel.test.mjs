@@ -24,17 +24,20 @@ async function openFollowup(t, reject = () => false) {
   get('detail').close = function () { this.open = false }
   const writes = []
   const row = {
-    id: 'one', company: 'Test', candidate: true, candidateOwner: 'owner', emails: [],
+    id: 'one', company: 'Test', candidate: true, candidateOwner: 'owner', emails: ['old@example.test', 'new@example.test'],
+    emailVerification: { 'old@example.test': { status: 'invalid' }, 'new@example.test': { status: 'valid' } },
     stage: 'collected', mailStatus: 'collected', revision: 3, history: [],
   }
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url.endsWith('/reply-reviews')) return Response.json({ replies: [] })
+    if (url.endsWith('/letter-queue?summary=customers')) return Response.json({ settings: { enabled: false } })
     if (url.endsWith('/marketing-configs')) return Response.json({ configs: [] })
     assert.equal(url, '/local-acquisition/customers')
     if (options.method === 'POST') {
       const change = JSON.parse(options.body)
       writes.push(change)
       if (reject(change)) return Response.json({ message: '保存失败' }, { status: 422 })
+      if (change.action === 'recipient') row.recipientEmail = change.recipientEmail
       if (change.action === 'stage') row.stage = change.stage ?? 'collected'
       row.history.unshift({ kind: change.action, content: change.content || row.stage, at: '2026-12-14T02:00:00Z' })
       row.revision++
@@ -51,6 +54,27 @@ async function openFollowup(t, reject = () => false) {
   }
   return { get, writes, open, choose, save: get('noteForm').querySelector('.primary') }
 }
+
+test('修改默认收件人后按保存结果更新建任务入口，保存中不能使用旧收件人', async t => {
+  const { get, choose, save } = await openFollowup(t)
+  const radios = get('facts').querySelectorAll('[name=recipient-default]')
+  assert.equal(get('queue').disabled, true)
+  radios[1].click()
+  await setImmediate()
+  assert.equal(get('queue').disabled, false)
+  radios[0].click()
+  assert.equal(get('queue').disabled, true)
+  assert.equal(get('goMarketing').disabled, true)
+  await setImmediate()
+  assert.equal(get('queue').disabled, true)
+  radios[1].click()
+  await setImmediate()
+  choose('unsuitable')
+  save.click()
+  await setImmediate()
+  assert.equal(get('queue').disabled, true)
+  assert.equal(get('queue').title, '不合适')
+})
 
 test('切换跟进状态只修改草稿，关闭详情或改回原值都不新增记录', async t => {
   const { get, writes, open, choose, save } = await openFollowup(t)

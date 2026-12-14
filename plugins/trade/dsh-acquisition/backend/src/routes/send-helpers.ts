@@ -104,6 +104,7 @@ export interface SenderProfileLike {
   senderName?: string;
   senderSignature?: string;
   companyName?: string;
+  companyIntro?: string;
   productSummary?: string;
   phone?: string;
   website?: string;
@@ -124,6 +125,7 @@ export function buildSenderContext(senderProfile: SenderProfileLike, sender: Sen
   if (name) lines.push(`- 发件人姓名：${name}`);
   if (fromEmail) lines.push(`- 发件邮箱：${fromEmail}`);
   if (company) lines.push(`- 公司名称：${company}`);
+  if (senderProfile.companyIntro) lines.push(`- 公司简介（用作写信背景，请自然融入相关信息）：${senderProfile.companyIntro}`);
   if (product) lines.push(`- 主营产品：${product}`);
   if (phone) lines.push(`- 公司电话：${phone}`);
   if (website) lines.push(`- 公司官网：${website}`);

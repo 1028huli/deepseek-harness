@@ -39,7 +39,26 @@ export function marketingDrafts(home) {
 
   const skillKey = (team,kind) => JSON.stringify([team,kind])
   const getSkill = (team,kind) => state.skills[skillKey(team,kind)] || defaultSkill()
+  const getSenderProfile = key => state.senderProfiles?.[key] || {englishName:'',companyName:'',intro:'',revision:0}
   return {
+    getSenderProfile,
+    saveSenderProfile(key,input) {
+      const {englishName,companyName,intro,revision}=input || {}
+      if (typeof englishName!=='string' || englishName.length>80 || /[<>@"\\\p{Cc}\p{Zl}\p{Zp}]/u.test(englishName)) {
+        throw invalid('请填写单行英文名，最多 80 字，不含邮箱、引号或反斜杠')
+      }
+      if (typeof companyName!=='string' || companyName.length>160 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(companyName) ||
+          typeof intro!=='string' || intro.length>300 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(intro)) {
+        throw invalid('公司名称限一行 160 字，一句话简介最多 300 字')
+      }
+      if (getSenderProfile(key).revision!==revision) throw conflict('发信配置已更新，请重新打开后再编辑')
+      const profile={englishName:englishName.trim(),companyName:companyName.trim(),intro:intro.trim().replace(/\s+/gu,' '),revision:revision+1}
+      commit(next=>{
+        next.senderProfiles ||= {}
+        next.senderProfiles[key]=profile
+      })
+      return profile
+    },
     getSkill,
     skills(team) {
       return Object.fromEntries(categories.map(kind => [kind,getSkill(team,kind)]))
@@ -90,6 +109,11 @@ export function marketingDrafts(home) {
       })
     },
     get(id) {return state.drafts[id]},
+    removeQueued(enrollment,revision) {
+      const draft=state.drafts[enrollment.id]
+      if(draft?.status!=='queued' || draft.revision!==revision || !draftMatchesRound(draft,enrollment))return
+      commit(next=>{delete next.drafts[enrollment.id]})
+    },
     put(enrollment,skill,content,status='draft',{requiresAddressReview=false,automatic=false}={}) {
       const old = state.drafts[enrollment.id]
       const draft = {id:enrollment.id,recipient:enrollment.email,round:(enrollment.touchCount || 0)+1,

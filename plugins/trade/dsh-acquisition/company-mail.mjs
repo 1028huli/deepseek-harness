@@ -50,20 +50,64 @@ export async function companyDetail(settings,id){
 }
 
 function receipt(row,log){
+  if(log && row.recipient && log.to.trim().toLowerCase()!==row.recipient.trim().toLowerCase())log=undefined
   const email=row.recipient || log?.to
   const status=row.status==='pending'?'submitting':row.status
   return {id:row.messageId,status,recipients:[email],results:{[email]:status==='sent'?'success':status},
     subject:log?.subject || '',sender:log?.senderEmail || '',createdAt:row.sentAt,
+    company:log?.entityName || '',openedAt:row.openedAt || log?.firstOpenedAt || log?.lastOpenedAt,
+    clickedAt:row.clickedAt || log?.lastClickedAt,openCount:log?.openCount,clickCount:log?.clickCount,
+    unsubscribedAt:row.unsubscribedAt || log?.unsubscribedAt,complainedAt:row.complainedAt || log?.complainedAt,
     stopReason:row.stopReason,bouncedAt:row.bouncedAt || log?.bouncedAt,repliedAt:row.repliedAt || log?.repliedAt,
     note:row.bouncedAt || log?.bouncedAt ? '已退信' : '',canRefresh:['sending','uncertain','submitting'].includes(status)}
 }
 
-/** Re-reading receipts never resubmits mail. Task lookups are restricted to their own message IDs. */
-export async function companyReceipts(settings,{messages,requestId,recentOnly=false}={}){
+function validateLogs(logs){
+  if(!Array.isArray(logs)||logs.some(log=>!log?.messageId || typeof log.to!=='string' || !log.to)){
+    throw failure(502,'公司发信记录格式异常')
+  }
+}
+
+async function confirmedReceipts(settings,targets){
+  const key=(id,email)=>JSON.stringify([id,email.trim().toLowerCase()])
+  const missing=new Set(targets.map(({messageId,to})=>key(messageId,to)))
+  const result=[]
+  const path='desktop-sync/statistics/logs?limit=1000'
+  const session=desktopSession(settings.home)
+  let offset=0,total
+  while(missing.size){
+    const report=await companyRead(settings,offset?path+'&offset='+offset:path)
+    if(session?.token!==desktopSession(settings.home)?.token)throw failure(401,'公司会话已变化，请刷新')
+    validateLogs(report.logs)
+    for(const log of report.logs){
+      if(missing.delete(key(log.messageId,log.to))){
+        result.push(receipt({messageId:log.messageId,recipient:log.to,status:'sent',sentAt:log.sentAt,stopReason:log.stopReason},log))
+      }
+    }
+    if(report.nextOffset==null)break
+    total??=report.total
+    if(!Number.isSafeInteger(total)||!report.logs.length||report.nextOffset!==offset+report.logs.length){
+      throw failure(502,'公司发信记录分页异常，请刷新')
+    }
+    offset=report.nextOffset
+    if(offset>=total)break
+  }
+  return result
+}
+
+/** Read receipts without submitting mail. The queue reads employee reports in pages until all expected deliveries match.
+ * @param settings Company connection and session directory.
+ * @param options Filter by message ID or request, or match specific message and recipient pairs for the queue. Targets stay on this device.
+ * @returns Delivery metadata sorted by descending send time.
+ */
+export async function companyReceipts(settings,{messages,requestId,recentOnly=false,targets}={}){
+  if(targets)return confirmedReceipts(settings,targets)
   const [{sends},{logs}]=await Promise.all([companyRead(settings,'desktop-sync/state'),
     companyRead(settings,'desktop-sync/statistics/logs?limit=100')])
-  if(!Array.isArray(sends) || !Array.isArray(logs) ||
-    sends.some(row=>!row?.messageId || !row.recipient || !row.status) || logs.some(log=>!log?.messageId || !log.to))throw failure(502,'公司发信记录格式异常')
+  validateLogs(logs)
+  if(!Array.isArray(sends)||sends.some(row=>!row?.messageId || !row.recipient || !row.status))throw failure(502,'公司发信记录格式异常')
+  const allowed=messages && new Set(messages)
+  const matches=(id,email)=>(!allowed || allowed.has(id)) && (!requestId || id===requestId || id===geeksendMessageId(requestId,email))
   const sent=new Map(logs.map(log=>[log.messageId,log]))
   const byId=new Map(sends.map(row=>[row.messageId,row]))
   for(const log of logs)if(!byId.has(log.messageId))byId.set(log.messageId,{messageId:log.messageId,recipient:log.to,status:'sent',sentAt:log.sentAt})
@@ -79,9 +123,7 @@ export async function companyReceipts(settings,{messages,requestId,recentOnly=fa
       }
     }
   }
-  const allowed=messages && new Set(messages)
-  return [...byId.values()].filter(row=>(!allowed || allowed.has(row.messageId)) &&
-      (!requestId || row.messageId===requestId || row.messageId===geeksendMessageId(requestId,row.recipient)))
+  return [...byId.values()].filter(row=>matches(row.messageId,row.recipient))
     .map(row=>receipt(row,sent.get(row.messageId))).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
 }
 

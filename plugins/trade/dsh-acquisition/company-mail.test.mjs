@@ -73,3 +73,48 @@ test('公司模型的回信意向使用固定分类，不包含原始内容',()=
   assert.equal(replyIntent('Please send a quote for PRIVATE_ITEM'),replyIntent('请提供报价'))
   assert.doesNotMatch(replyIntent('PRIVATE_MESSAGE'),/PRIVATE_MESSAGE/)
 })
+
+test('统一视图只批量读取一次确认投递报告，消息相同的不同收件人各自保留行为信号',async t=>{
+  const paths=[]
+  const settings=client(t,path=>{
+    paths.push(path)
+    return Response.json({logs:[
+      {messageId:'shared',to:'first@example.test',subject:'First',firstOpenedAt:'seen',lastClickedAt:'click',openCount:3,clickCount:1,repliedAt:'reply',entityName:'Company'},
+      {messageId:'shared',to:'second@example.test',subject:'Second',stopReason:'unsubscribed',bouncedAt:'bounce',complainedAt:'complaint'},
+      {messageId:'outside',to:'other@example.test',subject:'Hidden'},
+    ]})
+  })
+  const rows=await companyReceipts(settings,{targets:[{messageId:'shared',to:'first@example.test'},{messageId:'shared',to:'second@example.test'},{messageId:'older',to:'no@example.test'}]})
+  assert.deepEqual(paths,['statistics/logs?limit=1000'])
+  assert.deepEqual(rows.map(r=>[r.id,r.subject,r.recipients[0]]),[
+    ['shared','First','first@example.test'],['shared','Second','second@example.test']])
+  assert.equal(rows[0].company,'Company')
+  assert.equal(rows[0].openedAt,'seen')
+  assert.equal(rows[0].clickedAt,'click')
+  assert.equal(rows[0].repliedAt,'reply')
+  assert.equal(rows[0].openCount,3)
+  assert.equal(rows[1].stopReason,'unsubscribed')
+  assert.equal(rows[1].unsubscribedAt,undefined)
+  assert.equal(rows[1].complainedAt,'complaint')
+  assert.equal(rows[1].bouncedAt,'bounce')
+})
+
+test('同编号不同地址可跨页匹配，找到本机邮件后不继续请求',async t=>{
+  const log={messageId:'id',to:'me@example.test',sentAt:'2026-12-14T06:45:12.004Z'}
+  const calls=[]
+  const settings=client(t,path=>{
+    calls.push(path)
+    if(path==='statistics/logs?limit=1000')return Response.json({logs:[{...log,to:'other@example.test'}],nextOffset:1,total:3})
+    assert.equal(path,'statistics/logs?limit=1000&offset=1')
+    return Response.json({logs:[log],nextOffset:2,total:3})
+  })
+  const result=await companyReceipts(settings,{targets:[log]})
+  assert.equal(calls.length,2)
+  assert.equal(result.length,1)
+  assert.deepEqual(result[0].recipients,[log.to])
+})
+
+test('分页位置未前进时中止回执读取',async t=>{
+  const settings=client(t,()=>Response.json({logs:[{messageId:'unrelated',to:'other@example.test'}],nextOffset:0,total:2}))
+  await assert.rejects(companyReceipts(settings,{targets:[{messageId:'wanted',to:'buyer@example.test'}]}),{status:502})
+})

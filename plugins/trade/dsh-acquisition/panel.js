@@ -1,27 +1,99 @@
 import {bindLetterPanel} from './letter-panel.js'
 import {bindRecords} from './records.js'
-import {mailLabels, deliveryLabels, customerDeliveryStatus, mailDeliveryStatus, progressLabel, scopeStatuses, matchesCustomerFilters, scopeStatistics, followupMessages} from './customer-status.mjs'
+import {mailLabels, deliveryLabels, customerDeliveryStatus, mailDeliveryStatus, progressLabel, scopeStatuses, matchesCustomerFilters, taskBlockReason, recipientAddress, followupMessages} from './customer-status.mjs'
 import {taskStatuses, taskProgressLabels, enrollmentProgress, summarizeTask, taskRuleTags} from './marketing-task-status.mjs'
 import {executionView} from './marketing-execution.mjs'
+function bindSenderProfile($,request){
+  const zh=document.documentElement.lang!=='en'
+  const t=(cn,en)=>zh?cn:en
+  const title=t('发信配置','Sender settings')
+  const dialog=$('senderProfile'),form=$('senderProfileForm'),fields=$('senderFields')
+  const open=$('openSenderProfile'),save=$('senderProfileSave'),cancel=$('senderProfileCancel'),status=$('senderProfileStatus')
+  const path='marketing-settings/sender-profile'
+  const labels={
+    englishName:t('英文名','English name'),
+    companyName:t('公司名称','Company name'),
+    intro:t('一句话简介','Company in one sentence')
+  }
+  open.querySelector('span').textContent=title
+  $('senderProfileTitle').textContent=title
+  $('senderProfileHint').textContent=t('本机当前账号的所有发信任务共用这份资料。英文名用于发件人和落款，公司信息用于写信。已有草稿需重写才能更新正文。','All outreach tasks for this account on this device share these details. Your name appears in the From field and signature. Rewrite existing drafts to update their text.')
+  for(const field of fields.elements)field.previousElementSibling.textContent=labels[field.name]
+  cancel.textContent=t('取消','Cancel')
+  save.textContent=t('保存','Save')
+  let revision,saving=false,loadId=0
+  function report(message,error=false){
+    status.toggleAttribute('data-error',error)
+    status.textContent=message
+  }
+  cancel.onclick=()=>dialog.close()
+  dialog.oncancel=event=>{if(saving)event.preventDefault()}
+  open.onclick=async()=>{
+    const id=++loadId
+    form.reset()
+    revision=undefined
+    fields.disabled=save.disabled=true
+    report(t('正在读取…','Loading…'))
+    dialog.showModal()
+    try{
+      const {profile}=await request(path)
+      if(id!==loadId || !dialog.open)return
+      if(!Number.isInteger(profile?.revision) || Object.keys(labels).some(key=>typeof profile[key]!=='string')){
+        throw Error(t('无法读取发信配置，请重新打开。','Reopen sender settings to try again.'))
+      }
+      for(const field of fields.elements)field.value=profile[field.name]
+      revision=profile.revision
+      fields.disabled=save.disabled=false
+      report('')
+      fields.elements.namedItem('englishName').focus()
+    }catch(error){
+      if(id===loadId && dialog.open)report(error.message,true)
+    }
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(saving || revision===undefined)return
+    const input={revision}
+    for(const field of fields.elements)input[field.name]=field.value.trim()
+    saving=fields.disabled=cancel.disabled=save.disabled=true
+    report(t('正在保存…','Saving…'))
+    try{
+      await request(path,input,'PUT')
+      dialog.close()
+      $('notice').textContent=t('发信配置已保存','Sender settings saved')
+    }catch(error){
+      report(error.message,true)
+    }finally{
+      saving=fields.disabled=cancel.disabled=save.disabled=false
+    }
+  }
+}
+
+/** Mount the customer workspace and its queue and campaign flows.
+ * @param root Acquisition panel shadow root.
+ * @param showView Open a shared acquisition or compose view.
+ * @param importCustomerSpreadsheet Import contacts through the standard customer form.
+ * @returns Open an entry page or a linked customer or task.
+ */
 export function mountDirectory(root, showView, importCustomerSpreadsheet) {
 const $ = id => root.getElementById(id)
 const labels = {all:'全部名单',collected:'待发信',queued:'已加入任务',sent:'已发信',talking:'沟通中',unsuitable:'不合适',negotiating:'成交中',regular:'熟客'}
 let list=[], owner,team,statusFilter='all',countryFilter='',page=1,currentPage='search',current,serial=0,busy=false
 let scope='collected',sidebar=false
-let workbenchCustomer
+let workbenchCustomer, replyLoadFailed=false
 let verificationConfigured=false
-let otTargets=[], otConfigName='自动化任务', otFromTasks=false, otStep='rules'
+let otTargets=[], otFromTasks=false, otStep='rules',suggestedTaskName=''
 let pickerRows=[], pickerPage=1, pickerRequest=0
 const pickerSelected=new Set()
 const record=bindRecords(root,async action=>{
   if(['new','file','claim','release'].includes(action)){
     scope=action==='release'?'public':'mine';page=1;statusFilter='all';countryFilter='';selected.clear()
-    $('query').value='';$('rating').value=''
+    $('query').value='';$('rating').value='';$('validOnly').checked=false
   }
   await refresh()
 },importCustomerSpreadsheet)
 const selected=new Set(), size=20
-const letters=bindLetterPanel(root,marketingRequest,node,openMkDetail)
+const letters=bindLetterPanel(root,marketingRequest,node,openMkDetail,()=>go('customers'),openSentEmail)
 function node(tag,txt,cls) { const el=document.createElement(tag);if(txt!=null)el.textContent=txt;if(cls)el.className=cls;return el }
 function customerGradeSelect(row){
   const select=node('select',null,'inline-grade')
@@ -33,7 +105,7 @@ function customerGradeSelect(row){
 }
 async function saveCustomerGrade(row,select,noticeId){
   if(busy){select.value=row.grade||'';return}
-  busy=true
+  setCustomerBusy(true)
   select.disabled=true
   try{
     await refresh({id:row.id,revision:row.revision,action:'grade',grade:select.value||null})
@@ -46,36 +118,74 @@ async function saveCustomerGrade(row,select,noticeId){
   }catch(error){
     select.value=row.grade||''
     $(noticeId).textContent=error.message||'客户等级保存失败'
-  }finally{busy=false;select.disabled=false}
+  }finally{setCustomerBusy(false);select.disabled=false}
 }
 function go(mode,args={}) {
   if ($('detail').open) $('detail').close()
+  if($('marketing').open)$('marketing').close()
+  if(mode==='marketing')mode='letters'
   currentPage=mode
   workbenchCustomer=mode==='customers' ? args.workbenchCustomer : null
-  const inSection=['customers','marketing','letters'].includes(mode)
+  const inSection=['customers','letters'].includes(mode)
   $('pages').hidden=sidebar && inSection
-  $('sectionNav').hidden=!sidebar || !inSection
+  $('sectionNav').hidden=!sidebar || !inSection || mode==='customers'
   if(mode==='compose')$('pages').querySelector('[data-page=compose]').hidden=false
   for (const b of $('pages').children) {
     if(b.dataset.page===mode)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
   }
-  for (const b of $('sectionNav').children) {
-    if(b.dataset.section===mode)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
-  }
   $('workbench').hidden=inSection
   $('directory').hidden=mode!=='customers'
-  $('marketing').hidden=mode!=='marketing'
   $('letters').hidden=mode!=='letters'
-  if(mode==='letters'){void letters.load();return}
-  if(mode==='customers') void refresh()
-  if(mode==='marketing'){ void loadMkConfigs(); return }
-  void showView(mode,args).catch(error => { $('notice').textContent=error.message; if(mode!=='customers') { $('workbench').hidden=true; $('directory').hidden=false } })
+  if(mode==='letters'){
+    void letters.openSource(args.configId,args.message)
+    return
+  }
+  if(mode==='customers')void refresh()
+  void showView(mode,args).catch(error=>{
+    if(currentPage!==mode)return
+    $('notice').textContent=error.message
+    $('workbench').hidden=true
+    $('directory').hidden=false
+  })
 }
 for(const b of $('pages').children)b.onclick=()=>go(b.dataset.page)
-for(const b of $('sectionNav').children)b.onclick=()=>go(b.dataset.section)
+$('openLetters').onclick=()=>go('letters')
+$('openTasks').onclick=()=>{
+  $('mkSummary').textContent=''
+  if(!mkConfigs.length)$('mkTotals').textContent='正在加载任务…'
+  $('marketing').showModal()
+  void loadMkConfigs()
+}
+$('closeTasks').onclick=()=>$('marketing').close()
+$('marketing').addEventListener('close',()=>{if(currentPage==='letters')void letters.load()})
+$('returnCustomers').onclick=()=>go('customers')
+$('startCampaign').onclick=()=>void openTaskPicker()
+$('retryCustomers').onclick=()=>void refresh()
+function showQueueSummary(report){
+  const badge=$('queueMode')
+  badge.hidden=false
+  if(report.error || report.enterprise && (report.owner!==owner || report.team!==team)){
+    badge.textContent='发信状态未更新'
+    badge.title=report.error?.message || '公司账号已切换，请刷新'
+    return
+  }
+  const {settings,senderReady,enterprise}=report
+  badge.title=''
+  badge.textContent='自动开发 · '+(!settings.enabled?'已暂停':enterprise&&!senderReady?'仅草稿':settings.automatic?'自动发送':'人工审阅')
+  if(report.missing)badge.textContent+=' · 部分回执待同步'
+  const deliveries=new Map((report.deliveries || []).map(item=>[JSON.stringify([item.id,item.email]),item]))
+  for(const row of list){
+    const delivery=deliveries.get(JSON.stringify([row.id,recipientAddress(row)?.toLowerCase()]))
+    if(!delivery)continue
+    row.queueSent=delivery.count
+    row.sent ||= delivery.at
+    if(row.mailStatus==='collected')row.mailStatus='sent'
+  }
+}
 async function refresh(change) {
   const n=++serial
   try {
+    const summary=marketingRequest('letter-queue?summary=customers').catch(error=>({error}))
     const [r,replyData]=await Promise.all([
       fetch('/local-acquisition/customers',change?{method:'POST',headers:{'Content-Type':'application/json','X-Acquisition-Edit':'1'},body:JSON.stringify(change)}:{cache:'no-store'}),
       marketingRequest('customers/reply-reviews').catch(error=>({error,replies:[]}))
@@ -83,14 +193,23 @@ async function refresh(change) {
     const data=await r.json()
     if(!r.ok)throw Error(data.message||'读取失败')
     if(n!==serial)return
+    $('customerLoadError').hidden=true
     owner=data.owner;team=data.team;list=data.rows;verificationConfigured=data.verificationConfigured
+    void summary.then(report=>{
+      if(n!==serial || currentPage!=='customers' || !root.host.isConnected)return
+      showQueueSummary(report)
+      if(report.deliveries?.length)draw()
+    })
+    replyLoadFailed=!!replyData.error
     const replies=new Map(replyData.replies.map(entry=>[entry.customerId,entry]))
     for(const row of list){
       const entry=row.poolStatus==='public' && replies.get(row.customerId)
       if(entry){row.mailStatus=entry.status;row.replyReview=entry.review}
     }
     const eligible=new Set(list.filter(canQueue).map(r=>r.id));for(const id of selected)if(!eligible.has(id))selected.delete(id)
-    $('notice').textContent=replyData.error?'公海回复未加载，'+replyData.error.message:'';draw();void refreshAutomationControl()
+    $('notice').textContent=replyData.error?'公海回复未加载，'+replyData.error.message:''
+    draw()
+    if(currentPage==='customers')void loadMkConfigs()
     if(change)return list.find(row=>row.id===change.id)
     if(workbenchCustomer && currentPage==='customers' && root.host.isConnected){
       const target=workbenchCustomer
@@ -99,14 +218,20 @@ async function refresh(change) {
       if(!row){$('notice').textContent='这位客户已更新或移出当前可见范围。';return}
       scope=row.poolStatus==='public'?'public':row.customerId?'mine':'collected'
       statusFilter='all';countryFilter='';page=1;selected.clear()
-      $('query').value='';$('rating').value=''
+      $('query').value='';$('rating').value='';$('validOnly').checked=false
       draw();openDetail(row)
       if(target.section==='reply' && !$('customerReplyReview').hidden) $('customerReplyReview').scrollIntoView({block:'nearest'})
       if(target.section==='history') $('history').scrollIntoView({block:'nearest'})
     }
-  }catch(e){ if(n===serial)$('notice').textContent=e.message;if(change)throw e }
+  }catch(e){
+    if(n===serial){
+      $('customerLoadError').hidden=false
+      $('customerLoadError').querySelector('span').textContent='客户名单未更新。'+e.message
+    }
+    if(change)throw e
+  }
 }
-function canQueue(r){return !!r.emails.length && !r.queued}
+function canQueue(row){return !taskBlockReason(row)}
 const verificationLabels={unconfigured:'待配置 Geeksend',queued:'待验证',submitting:'验证中',checking:'验证中',valid:'有效',invalid:'无效',unknown:'无法确认',error:'验证异常'}
 function emailVerificationBadge(row,email){
   const record=row.emailVerification?.[email]
@@ -121,98 +246,177 @@ function emailLine(row,email,tag='small'){
   line.append(node('span',email,'email-address-text'),emailVerificationBadge(row,email))
   return line
 }
-function delivery(r){return [[r.queued,'任务名单中'],[r.taskSent,'任务已发信'],[r.manualSent,'手动邮件已发'],[r.registered,'已记录外部邮件']].filter(([v])=>v).map(([,v])=>v).join(' · ')||(r.sent?'已有发信记录':'尚未发信')}
 function customerStatus(row){
   const cell=node('div')
-  const communicated=scope==='mine' && row.mailStatus==='replied'
   const delivery=customerDeliveryStatus(row)
-  const mailLabel=communicated?labels.talking:deliveryLabels[delivery]||mailLabels[row.mailStatus]
-  cell.append(node('span',mailLabel,'tag '+(communicated?'talking':delivery?'mail-'+delivery:row.mailStatus)))
+  const stage=labels[row.salesStage]
+  const mailLabel=row.queueSent && delivery==='sent' ? '已发 '+row.queueSent+' 封' : deliveryLabels[delivery] || mailLabels[row.mailStatus]
   const progress=progressLabel(row)
-  const replyLabel=delivery && ['replied','reply_pending','auto_reply'].includes(row.mailStatus)?mailLabels[row.mailStatus]:''
-  if(!communicated && replyLabel && replyLabel!==progress)cell.append(node('small',replyLabel))
-  if(progress && progress!==mailLabel && !(communicated && row.marketingStatus==='replied'))cell.append(node('small',progress))
-  if(row.salesStage && !(communicated && row.salesStage==='talking'))cell.append(node('small',labels[row.salesStage] || row.salesStage))
+  const reason=taskBlockReason(row)
+  const unsent=row.mailStatus==='collected' && !delivery
+  const reply=['replied','reply_pending','auto_reply'].includes(row.mailStatus)
+  const primary=stage || (reply?mailLabels[row.mailStatus]:unsent?progress||reason:mailLabel) || mailLabel || '待核对'
+  const tone=stage?row.salesStage:delivery?'mail-'+delivery:row.queued?'queued':row.mailStatus
+  cell.append(node('span',primary,'tag '+tone))
+  const secondary=[progress,unsent?null:mailLabel].find(text=>text && text!==primary)
+  if(secondary)cell.append(node('small',secondary))
   if(row.marketingError)cell.title=row.marketingError
   return cell
 }
-function renderScopeCard(scopeKey,rows){
-  const countId={collected:'scopeCountCollected',public:'scopeCountPublic',mine:'scopeCountMine'}[scopeKey]
-  const statsId={collected:'scopeStatsCollected',public:'scopeStatsPublic',mine:'scopeStatsMine'}[scopeKey]
-  const stats=scopeStatistics(scopeKey,rows)
-  $(countId).textContent=String(rows.length)
-  $(statsId).replaceChildren(...stats.map(([label,value])=>{const chip=node('span');chip.append(node('span',label),node('b',String(value)));return chip}))
+function followCustomer(row){
+  if(row.mailStatus==='reply_pending' && !row.replyReview && row.marketingConfigId && row.marketingEnrollmentId){
+    void openMkDetail(row.marketingConfigId,false,row.marketingEnrollmentId)
+    return
+  }
+  openDetail(row)
+  const review=$('customerReplyReview')
+  if(!review.hidden)review.scrollIntoView?.({block:'nearest'})
+  else if(!$('noteForm').hidden)$('noteForm').scrollIntoView?.({block:'nearest'})
+}
+function showNextCustomer(pending,overdue){
+  const first=pending[0] || overdue[0]
+  const next=$('nextCustomer')
+  next.hidden=!first
+  if(!first)return
+  const reply=!!pending.length
+  next.replaceChildren(node('span',reply?'回复待确认':'跟进已到期'),
+    node('strong',first.company),node('span',reply?'查看回复 →':'立即跟进 →'))
+  next.onclick=()=>followCustomer(first)
+}
+function pickScope(key,status='all'){
+  scope=key;statusFilter=status;countryFilter='';page=1;selected.clear()
+  $('query').value='';$('rating').value='';$('validOnly').checked=false
+  draw()
 }
 function draw(){
-  $('rating').hidden=scope!=='mine'
-  const choices=scopeStatuses[scope]
-  if(!choices.some(([key])=>key===statusFilter))statusFilter='all'
-  $('statusFilter').setAttribute('aria-label',scope==='mine'?'销售阶段':'客户状态')
-  $('statusFilter').replaceChildren(...choices.map(([key,label])=>new Option(label,key)))
-  $('statusFilter').value=statusFilter
+  const mine=scope==='mine',publicPool=scope==='public'
+  $('rating').hidden=!mine
   const profiles=new Map()
   for(const r of list) if(r.customerId && !profiles.has(r.customerId))profiles.set(r.customerId,r)
   const scopes={collected:list.filter(r=>r.candidate && r.candidateOwner===owner && !r.customerId),public:[...profiles.values()].filter(r=>r.poolStatus==='public'),mine:[...profiles.values()].filter(r=>r.assignee===owner && r.poolStatus!=='public')}
-  for(const key of ['collected','public','mine'])renderScopeCard(key,scopes[key])
-  for (const b of $('scopes').children) {
-    const key=b.dataset.scope
-    b.setAttribute('aria-pressed',String(scope===key))
-  }
+  const now=Date.now()
+  const due=row=>Date.parse(row.nextReminder)<=now
   const subset=scopes[scope]
+  const choices=[...scopeStatuses[scope]]
+  if(mine)choices.push(['due','到期跟进'])
+  if(!choices.some(([key])=>key===statusFilter))statusFilter='all'
+  const matchesState=(row,key,grade='')=>key==='due'?due(row)&&matchesCustomerFilters(row,scope,'all',grade):matchesCustomerFilters(row,scope,key,grade)
+  $('statusFilter').setAttribute('aria-label',mine?'销售阶段':'客户状态')
+  $('statusFilter').replaceChildren(...choices.map(([key,label])=>new Option(
+    key==='all'?(mine?label:'全部状态'):label+' ('+subset.filter(row=>matchesState(row,key)).length+')',key)))
+  $('statusFilter').value=statusFilter
+  $('scopeCountCollected').textContent=scopes.collected.length
+  $('scopeCountPublic').textContent=scopes.public.length
+  $('scopeCountMine').textContent=scopes.mine.length
+  const overdue=scopes.mine.filter(due).sort((a,b)=>Date.parse(a.nextReminder)-Date.parse(b.nextReminder))
+  const pending=scopes.public.filter(row=>row.mailStatus==='reply_pending')
+  $('dueCount').textContent=overdue.length
+  $('replyCount').textContent=replyLoadFailed?'—':pending.length
+  showNextCustomer(pending,overdue)
+  $('pendingReplies').setAttribute('aria-pressed',String(publicPool && statusFilter==='reply_pending'))
+  $('dueCustomers').setAttribute('aria-pressed',String(mine && statusFilter==='due'))
+  for (const b of $('scopes').children)b.setAttribute('aria-pressed',String(scope===b.dataset.scope))
   const countries=[...new Set(subset.map(r=>String(r.country||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'))
   if(countryFilter&&!countries.includes(countryFilter))countryFilter=''
   $('countryFilter').replaceChildren(new Option('全部地区',''),...countries.map(country=>new Option(country,country)))
   $('countryFilter').value=countryFilter
-  const collected=scope==='collected',publicPool=scope==='public'
-  const mine=scope==='mine'
-  const headings=collected||publicPool?['','公司 / 地区','联系方式','业务','跟进状态','']:mine?['','公司 / 地区','联系方式','跟进状态','客户等级','下次跟进','']:['','公司 / 地区','联系方式','归属 / 负责人','跟进状态','发信记录','熟客等级','下次跟进','']
-  $('customerHead').replaceChildren(...headings.map((title,index)=>{const th=node('th');if(index===0){const all=node('input');all.type='checkbox';all.id='all';all.setAttribute('aria-label','选择本页可加入任务的客户');th.append(all)}else th.textContent=title;return th}))
+  $('customerTable').dataset.scope=scope
+  const headings=['','公司 / 地区','联系人 / 邮箱',mine?'等级':'主营业务','跟进状态','操作']
+  $('customerHead').replaceChildren(...headings.map((title,index)=>{const th=node('th');th.scope='col';if(index===0){const all=node('input');all.type='checkbox';all.id='all';all.setAttribute('aria-label','选择本页可加入任务的客户');th.append(all)}else th.textContent=title;return th}))
   const q=$('query').value.trim().toLowerCase(),grade=$('rating').value
   const matches=subset.filter(r=>{
-    return matchesCustomerFilters(r,scope,statusFilter,grade)&&
+    return matchesState(r,statusFilter,grade)&&
+    (!$('validOnly').checked||r.emailVerification?.[recipientAddress(r)]?.status==='valid')&&
     (!countryFilter||String(r.country||'').trim()===countryFilter)&&
     (!q||[r.company,r.country,r.website,r.contact,r.contactInfo,r.source,...r.emails].join(' ').toLowerCase().includes(q))
   })
+  if(statusFilter==='due')matches.sort((a,b)=>Date.parse(a.nextReminder)-Date.parse(b.nextReminder))
+  const filtered=!!(q||countryFilter||$('validOnly').checked||statusFilter!=='all'||(mine&&grade))
+  $('clearFilters').hidden=!filtered
   const pages=Math.max(1,Math.ceil(matches.length/size));page=Math.max(1,Math.min(page,pages))
   const visible=matches.slice((page-1)*size,page*size)
   $('rows').replaceChildren(...visible.map(r=>{
-    const tr=node('tr',null,collected?'collected-row':publicPool?'public-row':mine?'mine-row':'');tr.dataset.rowId=r.id;const ch=node('input');ch.type='checkbox';ch.checked=selected.has(r.id);ch.disabled=!canQueue(r);ch.setAttribute('aria-label','选择 '+r.company)
-    ch.onchange=()=>{if(ch.checked)selected.add(r.id);else selected.delete(r.id);draw()}
-    const cell=(...children)=>{const td=node('td');td.append(...children);tr.append(td)}
-    cell(ch)
-    if(collected||publicPool){
-      cell(node('strong',r.company),node('small',[r.country,r.source].filter(Boolean).join(' · ')||'—'))
-      cell(node('span',r.contact||'—'),...(r.emails.length?r.emails.map(email=>emailLine(r,email)):[node('small',[r.contactInfo,'缺少邮箱'].filter(Boolean).join(' · '))]))
-      cell(...[node('span',r.business||r.source||'—'),...(r.business&&r.source?[node('small',r.source)]:[])])
-      cell(customerStatus(r))
-    }else if(mine){
-      cell(node('strong',r.company),node('small',[r.country,r.source].filter(Boolean).join(' · ')))
-      const primaryEmail=r.emails.includes(r.recipientEmail)?r.recipientEmail:r.emails[0]
-      cell(primaryEmail?emailLine(r,primaryEmail,'div'):node('span',r.contactInfo||'—'),
-        node('small',r.emails.length>1?'另有 '+(r.emails.length-1)+' 个邮箱':primaryEmail?r.contact:[r.contact,'缺少邮箱'].filter(Boolean).join(' · ')))
-      cell(customerStatus(r))
-      cell(customerGradeSelect(r))
-      cell(node('span',dateText(r.nextReminder)))
-    }else{
-      cell(node('strong',r.company),node('small',[r.country,r.source].filter(Boolean).join(' · ')))
-      cell(node('span',r.emails[0]||r.contactInfo||'待补充'),node('small',r.emails.length>1?'另有 '+(r.emails.length-1)+' 个邮箱':r.contact))
-      cell(node('span',r.poolStatus==='public'?'公海池':r.customerId?r.ownerName||'我的客户':'待建档'))
-      cell(node('span',labels[r.stage]||r.stage,'tag '+r.stage));cell(node('span',delivery(r)),node('small',r.marketingError||({clear_demand:'明确意向',interested_nurture:'有意向',referral:'已转介绍',no_current_demand:'暂时没需求',auto_unknown:'自动/未分类回复',rejected:'明确拒绝',unsubscribed:'退订',bounced:'硬退信'}[r.replyClassification]||(r.replied?'已回复':''))));cell(node('span',r.grade||(r.stage==='regular'?'待评级':'—')));cell(node('span',dateText(r.nextReminder)))
+    const tr=node('tr')
+    tr.dataset.rowId=r.id
+    const ch=node('input')
+    ch.type='checkbox';ch.checked=selected.has(r.id);ch.disabled=!canQueue(r)
+    ch.title=taskBlockReason(r)
+    ch.setAttribute('aria-label','选择 '+r.company)
+    tr.classList.toggle('is-selected',ch.checked)
+    ch.onchange=()=>{
+      if(ch.checked)selected.add(r.id);else selected.delete(r.id)
+      tr.classList.toggle('is-selected',ch.checked)
+      selectionState()
     }
-    const detail=node('button','跟进');detail.onclick=()=>openDetail(r);if(r.mailStatus==='reply_pending' && (r.replyReview || r.marketingConfigId && r.marketingEnrollmentId)){
-      const review=node('button','确认回复')
-      review.onclick=()=>r.replyReview?openDetail(r):void openMkDetail(r.marketingConfigId,false,r.marketingEnrollmentId)
-      cell(detail,review)
-    }else cell(detail)
+    const cell=(...children)=>{const td=node('td');td.append(...children);tr.append(td);return td}
+    cell(ch)
+    const company=node('button',r.company,'company-link')
+    company.onclick=()=>openDetail(r)
+    cell(company,node('small',[r.country,r.source].filter(Boolean).join(' · ')||'—'))
+    const primary=recipientAddress(r)
+    const contact=cell(node('span',r.contact||(!primary?r.contactInfo:'')||'—'))
+    if(primary){
+      contact.append(emailLine(r,primary))
+      if(r.emails.length>1){
+        const others=node('details',null,'other-emails')
+        others.append(node('summary','另有 '+(r.emails.length-1)+' 个邮箱'),...r.emails.filter(email=>email!==primary).map(email=>emailLine(r,email)))
+        contact.append(others)
+      }
+    }else contact.append(node('small','缺少邮箱'))
+    if(mine)cell(customerGradeSelect(r))
+    else {
+      const business=node('span',r.business||'—','business-summary')
+      business.title=r.business||''
+      cell(business)
+    }
+    const status=cell(customerStatus(r))
+    if(mine && r.nextReminder){
+      const next=node('small','跟进 '+shortDate(r.nextReminder),due(r)?'due':'')
+      next.title='下次跟进 '+dateText(r.nextReminder)
+      status.append(next)
+    }
+    const review=r.mailStatus==='reply_pending' && (r.replyReview || r.marketingConfigId && r.marketingEnrollmentId)
+    const detail=node('button',review?'确认回复':'跟进','follow-action')
+    detail.onclick=()=>followCustomer(r)
+    cell(detail)
     return tr
   }))
-  if(!visible.length){const tr=node('tr'),td=node('td','没有符合条件的客户');td.colSpan=collected||publicPool?6:mine?7:9;tr.append(td);$('rows').append(tr)}
-  const eligible=visible.filter(canQueue);$('all').disabled=!eligible.length;$('all').checked=!!eligible.length&&eligible.every(r=>selected.has(r.id));$('all').indeterminate=!$('all').checked&&eligible.some(r=>selected.has(r.id))
+  if(!visible.length){
+    const tr=node('tr')
+    let empty=mine?'暂无个人客户':publicPool?'公海池暂无客户':'暂无采集客户'
+    if(filtered){
+      empty='没有符合条件的客户'
+      if(!q&&!countryFilter&&!grade&&!$('validOnly').checked){
+        if(statusFilter==='due')empty='暂无到期跟进'
+        if(statusFilter==='reply_pending')empty='暂无待确认的回复'
+      }
+    }
+    const td=node('td',null,'list-empty')
+    td.colSpan=6
+    td.append(node('strong',replyLoadFailed && statusFilter==='reply_pending'?'回复数据暂不可用':empty))
+    const action=node('button',filtered?'查看全部客户':mine?'新建客户':'查看我的客户')
+    action.onclick=()=>filtered?pickScope(scope):mine?record('new'):pickScope('mine')
+    td.append(action)
+    tr.append(td);$('rows').append(tr)
+  }
+  const eligible=visible.filter(canQueue)
+  function selectionState(){
+    $('all').disabled=!eligible.length
+    $('all').checked=!!eligible.length&&eligible.every(r=>selected.has(r.id))
+    $('all').indeterminate=!$('all').checked&&eligible.some(r=>selected.has(r.id))
+    $('selectedCustomers').hidden=!selected.size
+    $('selectedCount').textContent='已选 '+selected.size+' 家'
+    $('startCampaign').hidden=!!selected.size
+  }
+  selectionState()
   $('all').onchange=()=>{for(const r of eligible){if($('all').checked)selected.add(r.id);else selected.delete(r.id)}draw()}
-  $('goMarketing').hidden=!selected.size
-  $('goMarketing').textContent='指定客户建任务（'+selected.size+'）'
-  $('goMarketing').setAttribute('aria-label',$('goMarketing').textContent)
-  $('count').textContent=`${matches.length} 条 · 第 ${page} / ${pages} 页`;$('prev').disabled=page===1;$('next').disabled=page===pages
+  $('count').textContent=`共 ${matches.length} 家 · 第 ${page} / ${pages} 页`
+  $('prev').disabled=page===1;$('next').disabled=page===pages
+}
+function shortDate(value){
+  const date=new Date(value)
+  if(!value||Number.isNaN(date.getTime()))return '—'
+  return date.toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 }
 function dateText(value) {
   if(!value)return '—'
@@ -246,6 +450,7 @@ function reminderValue(value){
   return Number.isFinite(next.getTime())?new Date(next.getTime()-next.getTimezoneOffset()*60000).toISOString().slice(0,16):''
 }
 function openDetail(r){
+  $('detail').querySelector('.detail-body').scrollTop=0
   current=r;$('company').textContent=r.company;$('location').textContent=[r.country,r.source].filter(Boolean).join(' · ')
   updateLocalTime(r)
   const format=d=>d?new Date(d).toLocaleString('zh-CN',{hour12:false}):'—'
@@ -256,7 +461,7 @@ function openDetail(r){
     else if(key==='联系方式'){
       const contactText=String(value||'').replace(/[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi,'').replace(/[\s·,;|]+$/g,'').trim()
       if(contactText)dd.append(node('span',contactText))
-      if(r.emails.length){const options=node('div',null,'contact-email-options'),selectedEmail=r.recipientEmail&&r.emails.includes(r.recipientEmail)?r.recipientEmail:r.emails[0]
+      if(r.emails.length){const options=node('div',null,'contact-email-options'),selectedEmail=recipientAddress(r)
         for(const email of r.emails){
           const label=node('label',null,'contact-email-option'),radio=node('input')
           radio.type='radio';radio.name='recipient-default';radio.value=email;radio.checked=email===selectedEmail
@@ -284,7 +489,8 @@ function openDetail(r){
   $('stage').value=stageChoice(r)
   updateNoteRequirement()
   $('grade').value=r.grade||'';$('gradeLabel').hidden=!r.customerId || publicPool
-  $('compose').disabled=!r.emails.length;$('queue').disabled=!canQueue(r);$('register').disabled=!!r.registered
+  syncRecipientControls()
+  $('register').disabled=!!r.registered
   $('dialogNotice').textContent='';if(!$('detail').open)$('detail').showModal()
 }
 function renderCustomerReplyReview(row){
@@ -318,6 +524,7 @@ function renderCustomerReplyReview(row){
   section.append(actions,notice)
 }
 function updateNoteRequirement(){
+  $('reminderHint').hidden=!(Date.parse($('nextTime').value)<=Date.now())
   $('noteText').required=$('stage').value===stageChoice(current) || $('nextTime').value!==reminderValue(current.nextReminder)
 }
 $('stage').onchange=()=>{
@@ -339,7 +546,7 @@ function renderHistory(row){
     li.append(source,content,node('small',[format(e.at),e.actor,e.next?'下次跟进 '+dateText(e.next):''].filter(Boolean).join(' · ')));return li
   }):[node('li','暂无跟进记录')]))
 }
-const emailEventLabels = {reply:'收到回复',open:'检测到打开',click:'链接点击',bounce:'邮件退信'}
+const emailEventLabels = {reply:'收到回复',open:'检测到打开',click:'链接点击',bounce:'邮件退信',unsubscribed:'已退订',complained:'已投诉'}
 
 function sentEmailBadge(status,log,touchpoints,geeksend){
   const delivery=mailDeliveryStatus(status,{
@@ -347,7 +554,7 @@ function sentEmailBadge(status,log,touchpoints,geeksend){
     opened:log.openCount>0 || log.firstOpenedAt || log.lastOpenedAt || touchpoints.some(item=>item.eventType==='open')
   })
   if(!delivery)return null
-  const badge=otStatusBadge(delivery==='failed'||delivery==='bounced'?'failed':'sent',delivery==='sent'?(geeksend?'未读':'已发送'):deliveryLabels[delivery])
+  const badge=otStatusBadge(delivery==='failed'||delivery==='bounced'?'failed':'sent',delivery==='sent'?'已发送':deliveryLabels[delivery])
   if(delivery==='sent' && geeksend)badge.title='尚未检测到邮件打开信号'
   if(delivery==='read')badge.title='已检测到邮件打开信号'
   return badge
@@ -370,6 +577,10 @@ function renderSentEmail(body,log,touchpoints,geeksend){
     if(value) facts.append(node('dt',label),node('dd',value))
   }
   if(facts.children.length) body.append(facts)
+  if(status==='sent'){
+    body.append(letters.engagement({...log,openedAt:log.firstOpenedAt||log.lastOpenedAt,clickedAt:log.lastClickedAt}))
+    if(log.stopReason)body.append(node('p',log.stopReason==='complained'?'收件地址因投诉已停发':'收件地址因退订已停发','email-detail-notice'))
+  }
   if(log.dispatchError && ['failed','uncertain'].includes(status)) body.append(node('p',log.dispatchError,'email-detail-notice'))
 
   const events=node('section',null,'email-detail-events')
@@ -406,7 +617,7 @@ function renderSentEmail(body,log,touchpoints,geeksend){
 }
 
 let sentEmailRequest
-async function openSentEmail(messageId,openedAt){
+async function openSentEmail(messageId,openedAt,recipient){
   const modal=$('emailDetail'),body=$('emailDetailBody')
   sentEmailRequest?.abort()
   const request=new AbortController()
@@ -424,6 +635,9 @@ async function openSentEmail(messageId,openedAt){
     if(geeksend && response.status===404)response=await fetch('/local-mail-center/api/outbound-emails/'+path,options)
     const data=await response.json()
     if(!response.ok) throw Error(data.message||'发信详情读取失败')
+    if(recipient && data.log?.to?.trim().toLowerCase()!==recipient.trim().toLowerCase()){
+      throw Error('回执与当前收件邮箱不匹配，请刷新发送队列后核对。')
+    }
     const tracking=geeksend && !data.enterprise ? await fetch('/local-acquisition/message-events/'+path,options) : null
     const events=data.touchpoints||[]
     if(tracking?.ok)events.push(...(await tracking.json()).events)
@@ -441,7 +655,7 @@ async function openSentEmail(messageId,openedAt){
     notice.setAttribute('role','alert')
     const retry=node('button','重新加载')
     retry.type='button'
-    retry.onclick=()=>void openSentEmail(messageId,openedAt)
+    retry.onclick=()=>void openSentEmail(messageId,openedAt,recipient)
     body.replaceChildren(notice,retry)
   }finally{
     if(sentEmailRequest===request) sentEmailRequest=undefined
@@ -457,7 +671,7 @@ $('noteForm').onsubmit=async e=>{
     return
   }
   const t=followupMessages[document.documentElement.lang.startsWith('zh')?'zh':'en']
-  busy=true
+  setCustomerBusy(true)
   let row=current,stageSaved=false
   const controls=[$('grade'),...$('noteForm').elements]
   for(const field of controls)field.disabled=true
@@ -490,14 +704,14 @@ $('noteForm').onsubmit=async e=>{
     const notice=current===row && $('detail').open?$('dialogNotice'):$('notice')
     notice.textContent=(stageSaved?t.stageSaved:'')+error.message
   }finally{
-    busy=false
+    setCustomerBusy(false)
     for(const field of controls)field.disabled=false
   }
 }
 $('register').onclick=async()=>{
   if(busy || !confirm('确认已经在其他邮箱向这位客户发过邮件？将登记本次发信。'))return
   const row=current
-  busy=true
+  setCustomerBusy(true)
   try{
     await refresh({id:row.id,revision:row.revision,action:'manual'})
     if(current===row)$('detail').close()
@@ -505,21 +719,48 @@ $('register').onclick=async()=>{
     $('dialogNotice').textContent=error.message
     await refresh()
   }finally{
-    busy=false
+    setCustomerBusy(false)
   }
 }
 $('detailClose').onclick=()=>$('detail').close()
 $('claimCustomer').onclick=()=>record(current.poolStatus==='public'?'claim':'file',current)
 $('releaseCustomer').onclick=()=>record('release',current)
 $('profileEdit').onclick=()=>record('edit',current)
+function setCustomerBusy(value){
+  busy=value
+  $('startCampaign').disabled=value
+  $('goMarketing').disabled=value
+  if(current)syncRecipientControls()
+}
+function syncRecipientControls(){
+  const reason=taskBlockReason(current)
+  $('queue').title=busy?'正在保存客户信息':reason
+  $('queue').disabled=busy||!!reason
+  $('compose').disabled=busy||!current.emails.length
+  for(const radio of $('facts').querySelectorAll('[name="recipient-default"]')){
+    radio.disabled=busy
+    if(!busy)radio.checked=radio.value===recipientAddress(current)
+  }
+}
 async function saveRecipient(email){
   if(busy||!current)return
-  const id=current.id,previous=current.recipientEmail||current.emails[0]||''
-  busy=true;for(const radio of $('facts').querySelectorAll('[name="recipient-default"]'))radio.disabled=true
-  try{await refresh({id,revision:current.revision,action:'recipient',recipientEmail:email});current=list.find(row=>row.id===id)||current;renderHistory(current);$('dialogNotice').textContent='默认收件邮箱已更新'}
-  catch(e){for(const radio of $('facts').querySelectorAll('[name="recipient-default"]'))radio.checked=radio.value===previous;$('dialogNotice').textContent=e.message||'默认收件邮箱保存失败'}
-  finally{busy=false;for(const radio of $('facts').querySelectorAll('[name="recipient-default"]'))radio.disabled=false}
+  const row=current
+  setCustomerBusy(true)
+  try{
+    const updated=await refresh({id:row.id,revision:row.revision,action:'recipient',recipientEmail:email})
+    if(current!==row)return
+    if(!updated || recipientAddress(updated)!==email)throw Error('未确认默认邮箱变更，请刷新后核对')
+    current=updated
+    renderHistory(updated)
+    $('dialogNotice').textContent='默认收件邮箱已更新'
+  }catch(error){
+    const notice=current===row && $('detail').open?$('dialogNotice'):$('notice')
+    notice.textContent=error.message||'默认收件邮箱保存失败'
+  }finally{
+    setCustomerBusy(false)
+  }
 }
+$('clearReminder').onclick=()=>{$('nextTime').value='';updateNoteRequirement()}
 for(const button of $('noteForm').querySelectorAll('[data-followup-days]'))button.onclick=()=>{
   const date=new Date()
   date.setDate(date.getDate()+Number(button.dataset.followupDays))
@@ -529,11 +770,68 @@ for(const button of $('noteForm').querySelectorAll('[data-followup-days]'))butto
 }
 const skillKindLabels={first:'首封开发信',silent:'未回复跟进',reply:'已回复跟进'}
 let taskSkills=null, taskSkillRequest=0, taskSubmitting=false
+const deliveryMode=root.querySelector('[name=submission][value=execute]')
+let senderRequest=0,senderState
 function updateTaskButtons(){
   const choice=$('otSkillSelect').value
   const ready=otStep==='rules' && otTargets.length>0 && !!taskSkills && Object.hasOwn(skillKindLabels,choice) && !taskSubmitting
+  const automatic=deliveryMode.checked
+  $('otConfirm').hidden=otStep!=='rules'||automatic
+  $('otExecute').hidden=otStep!=='rules'||!automatic
   $('otConfirm').disabled=!ready
-  $('otExecute').disabled=!ready
+  $('otExecute').disabled=!ready || !senderState || (senderState.enterprise && !$('otSender').value)
+  $('otBack').disabled=$('otCancel').disabled=$('outreachTaskConfig').querySelector('.close').disabled=taskSubmitting
+}
+for(const radio of root.querySelectorAll('[name=submission]'))radio.onchange=updateTaskButtons
+$('outreachTaskConfig').oncancel=event=>{if(taskSubmitting)event.preventDefault()}
+function updateRepeatHint(){
+  const hint=$('otRepeatHint')
+  const prior=new Set(senderState?.priorRecipients)
+  const pending=new Set(senderState?.pendingRecipients)
+  const addresses=otTargets.map(row=>recipientAddress(row)?.toLowerCase())
+  const count=addresses.filter(email=>prior.has(email)).length
+  const zh=document.documentElement.lang!=='en'
+  if(addresses.some(email=>pending.has(email))){
+    hint.hidden=false
+    hint.textContent=zh?'已有邮件尚未发出。本次另发一封，两封分别处理。待审草稿仍需确认。'
+      :'Another email is pending. This task creates a separate email. Existing drafts still need approval.'
+    return
+  }
+  hint.hidden=!count
+  hint.textContent=!count?'':zh
+    ? (otTargets.length===1?'你已向这个邮箱发过邮件。':'已向其中 '+count+' 个邮箱发过邮件。')+'本次另发一封，原任务的跟进计划保留。'
+    : 'Previously contacted addresses ('+count+') will receive another email. Existing follow-ups stay scheduled.'
+}
+async function loadSenders(){
+  const request=++senderRequest
+  const select=$('otSender')
+  senderState=null
+  $('otSenderField').hidden=true
+  select.replaceChildren()
+  $('otSenderHint').textContent='正在读取发件邮箱…'
+  updateTaskButtons()
+  try{
+    const state=await marketingRequest('letter-queue?summary=1')
+    if(request!==senderRequest || !$('outreachTaskConfig').open)return
+    senderState=state
+    updateRepeatHint()
+    $('otSenderHint').textContent=''
+    if(state.enterprise){
+      const addresses=state.senders
+      const preferred=addresses.includes(state.settings.sender)?state.settings.sender:addresses.length===1?addresses[0]:''
+      select.replaceChildren(new Option('请选择发件邮箱',''),...addresses.map(email=>new Option(email,email)))
+      select.value=preferred
+      $('otSenderField').hidden=!addresses.length
+      select.onchange=()=>{
+        $('otSenderHint').textContent=select.value?'':'自动发送前请选择发件邮箱。'
+        updateTaskButtons()
+      }
+      if(!preferred)$('otSenderHint').textContent=addresses.length?'自动发送前请选择发件邮箱。':'可先生成草稿。发送前请在邮件中心绑定本机邮箱。'
+    }
+  }catch(error){
+    if(request!==senderRequest)return
+    $('otSenderHint').textContent='无法读取发件邮箱，暂时只能创建草稿。'+error.message
+  }finally{if(request===senderRequest)updateTaskButtons()}
 }
 function showTaskSkill(){
   const value=$('otSkillSelect').value
@@ -579,40 +877,54 @@ function setTaskStep(step){
   $('otRuleStep').hidden=choosing
   $('otBack').hidden=choosing || !otFromTasks
   $('otNext').hidden=!choosing
-  $('otConfirm').hidden=choosing
-  $('otExecute').hidden=choosing
-  $('otDialogTitle').textContent=otFromTasks?'新建任务':'新建自动化任务'
-  $('otConfigCount').textContent=choosing ? `已选 ${pickerSelected.size} 家客户` : `已选 ${otTargets.length} 家客户`
-  $('otModeHint').textContent=choosing?'':'草稿任务先审阅入队。执行自动化后，邮件按所选时间投递。'
+  $('otChooseStep').classList.toggle('current',choosing)
+  $('otSetupStep').classList.toggle('current',!choosing)
+  if(choosing)$('otConfigCount').textContent=`已选 ${pickerSelected.size} 家客户`
+  else {
+    $('otConfigCount').textContent='已选 '+otTargets.length+' 家客户'
+    updateRepeatHint()
+    $('recipientReview').open=false
+    $('chosenRecipients').replaceChildren(...otTargets.map(row=>{
+      const item=node('li')
+      item.append(node('span',row.company),emailLine(row,recipientAddress(row)))
+      return item
+    }))
+    const name=$('otTaskName')
+    if(!name.value.trim()||name.value===suggestedTaskName){
+      const group=otTargets.length===1?otTargets[0].company:otTargets[0].company+'等 '+otTargets.length+' 家'
+      suggestedTaskName=(group+' · 开发信').slice(0,120)
+      name.value=suggestedTaskName
+    }
+  }
   $('otNotice').textContent=''
   updateTaskButtons()
 }
-function resetTaskDialog(fromTasks,follow){
+function resetTaskDialog(fromTasks){
   otFromTasks=fromTasks
   taskSkills=null
-  $('otNameField').hidden=!fromTasks
+  root.querySelector('[name=submission][value=draft]').checked=true
   $('otTaskName').value=''
   $('otSkillManage').hidden=true
   $('otSkillPreview').hidden=true
   $('otSkillStatus').textContent=''
   $('otSkillSelect').disabled=true
   $('otSkillSelect').replaceChildren(new Option('读取配置中…',''))
-  $('otSendScope').value=follow?'follow':'first'
+  $('otSendScope').value='first'
   $('otSendTime').value='verified_business'
   $('outreachTaskConfig').showModal()
+  void loadSenders()
 }
-function queue(ids,name,followUpDefault){
+function queue(ids){
   if(ids.length>500){$('notice').textContent='每个任务最多 500 个客户，请减少选择';return}
-  if(!ids.length){$('notice').textContent='请先勾选客户，再点击右上角「自动化」';return}
-  otTargets=ids.map(id=>list.find(row=>row.id===id)).filter(Boolean)
-  otConfigName=name||'自动化任务'
-  resetTaskDialog(false,followUpDefault)
+  otTargets=list.filter(row=>ids.includes(row.id) && canQueue(row))
+  if(!otTargets.length)return
+  resetTaskDialog(false)
   setTaskStep('rules')
   void loadTaskSkill()
 }
 
 function pickerSource(row,currentOwner){
-  if(row.customerId)return row.poolStatus==='public'?'public':null
+  if(row.customerId)return row.poolStatus==='public'?'public':row.assignee===currentOwner?'mine':null
   return row.candidate && row.candidateOwner===currentOwner?'collected':null
 }
 function renderTaskPicker(){
@@ -623,18 +935,37 @@ function renderTaskPicker(){
   const pages=Math.max(1,Math.ceil(matches.length/size))
   pickerPage=Math.min(pages,Math.max(1,pickerPage))
   $('otCustomerPage').textContent=`${matches.length} 家 · ${pickerPage} / ${pages} 页`
-  $('otConfigCount').textContent=`已选 ${pickerSelected.size} 家客户`
-  $('otNext').disabled=!pickerSelected.size
   $('otCustomerPrev').disabled=pickerPage===1
   $('otCustomerNext').disabled=pickerPage===pages
-  const items=matches.slice((pickerPage-1)*size,pickerPage*size).map(row=>{
+  const visible=matches.slice((pickerPage-1)*size,pickerPage*size)
+  const eligible=visible.filter(canQueue)
+  const all=$('otSelectPage')
+  function updatePickerSelection(){
+    all.disabled=!eligible.length
+    all.checked=!!eligible.length && eligible.every(row=>pickerSelected.has(row.id))
+    all.indeterminate=!all.checked && eligible.some(row=>pickerSelected.has(row.id))
+    $('otConfigCount').textContent=`已选 ${pickerSelected.size} 家客户`
+    $('otNext').disabled=!pickerSelected.size
+  }
+  updatePickerSelection()
+  all.onchange=()=>{
+    const count=eligible.filter(row=>!pickerSelected.has(row.id)).length
+    if(all.checked && pickerSelected.size+count>500){
+      $('otNotice').textContent='每个任务最多选择 500 家客户'
+      updatePickerSelection()
+      return
+    }
+    for(const row of eligible)if(all.checked)pickerSelected.add(row.id);else pickerSelected.delete(row.id)
+    $('otNotice').textContent=''
+    renderTaskPicker()
+  }
+  const items=visible.map(row=>{
     const label=node('label',null,'task-picker-item')
     const check=node('input')
     check.type='checkbox';check.checked=pickerSelected.has(row.id);check.disabled=!canQueue(row)
     const profile=node('span')
-    profile.append(node('strong',row.company),node('small',row.recipientEmail||row.emails[0]||'缺少收件邮箱'))
-    const sourceLabel=row.sourceScope==='public'?'公海池':'采集总表'
-    const meta=row.queued?'已有待发任务':sourceLabel
+    profile.append(node('strong',row.company),recipientAddress(row)?emailLine(row,recipientAddress(row)):node('small','缺少收件邮箱'))
+    const meta=taskBlockReason(row)||mkPoolLabel[row.sourceScope]
     check.onchange=()=>{
       if(check.checked && pickerSelected.size>=500){
         check.checked=false
@@ -644,8 +975,7 @@ function renderTaskPicker(){
       if(check.checked)pickerSelected.add(row.id)
       else pickerSelected.delete(row.id)
       $('otNotice').textContent=''
-      $('otConfigCount').textContent=`已选 ${pickerSelected.size} 家客户`
-      $('otNext').disabled=!pickerSelected.size
+      updatePickerSelection()
     }
     label.append(check,profile,node('small',meta,'task-picker-source'))
     return label
@@ -656,17 +986,23 @@ async function openTaskPicker(){
   const request=++pickerRequest
   pickerRows=[];pickerSelected.clear();pickerPage=1;otTargets=[]
   $('otCustomerQuery').value='';$('otCustomerPool').value='all'
-  resetTaskDialog(true,false)
+  resetTaskDialog(true)
   setTaskStep('customers')
   renderTaskPicker()
   $('otCustomerRows').replaceChildren(node('p','正在读取客户…','task-empty'))
   try{
-    const response=await fetch('/local-acquisition/customers',{cache:'no-store'})
+    const [response,reviews]=await Promise.all([
+      fetch('/local-acquisition/customers',{cache:'no-store'}),
+      marketingRequest('customers/reply-reviews')
+    ])
     const data=await response.json()
     if(!response.ok)throw Error(data.message||'读取客户失败')
     if(request!==pickerRequest || !$('outreachTaskConfig').open)return
+    verificationConfigured=data.verificationConfigured
     const unique=new Map()
+    const pending=new Set(reviews.replies.filter(reply=>reply.status==='reply_pending').map(reply=>reply.customerId))
     for(const row of data.rows || []){
+      if(row.poolStatus==='public' && pending.has(row.customerId))row.mailStatus='reply_pending'
       const sourceScope=pickerSource(row,data.owner)
       const key=row.customerId?'customer:'+row.customerId:'candidate:'+row.id
       if(sourceScope && !unique.has(key))unique.set(key,{...row,sourceScope})
@@ -689,37 +1025,51 @@ $('otNext').onclick=()=>{
   if(!otTargets.length)return
   setTaskStep('rules')
   if(!taskSkills)void loadTaskSkill()
-  $('otTaskName').focus()
+  if(!window.matchMedia?.('(pointer: coarse)').matches)$('otTaskName').focus()
 }
 $('otBack').onclick=()=>{if(!taskSubmitting){setTaskStep('customers');renderTaskPicker()}}
-$('queue').onclick=()=>queue([current.id],'自动化任务',false)
-$('goMarketing').onclick=()=>void handleAutomationButton()
+$('queue').onclick=()=>queue([current.id])
+$('goMarketing').onclick=()=>queue([...selected])
 $('compose').onclick=()=>go('compose',{email:$('facts').querySelector('[name="recipient-default"]:checked')?.value||current?.emails[0]||'',owner,team})
 $('emailDetail').addEventListener('close',()=>{if(!$('emailDetail').open) sentEmailRequest?.abort()})
 $('prev').onclick=()=>{page--;draw()};$('next').onclick=()=>{page++;draw()}
-for(const id of ['query','rating'])$(id).oninput=()=>{page=1;draw()}
-$('countryFilter').onchange=()=>{countryFilter=$('countryFilter').value;page=1;draw()}
-$('statusFilter').onchange=()=>{statusFilter=$('statusFilter').value;page=1;draw()}
+for(const id of ['query','rating','validOnly'])$(id).oninput=()=>{page=1;selected.clear();draw()}
+$('countryFilter').onchange=()=>{countryFilter=$('countryFilter').value;page=1;selected.clear();draw()}
+$('statusFilter').onchange=()=>{statusFilter=$('statusFilter').value;page=1;selected.clear();draw()}
 window.addEventListener('focus',()=>{if(currentPage==='customers'&&!$('detail').open&&!busy)refresh()})
-setInterval(()=>{if(root.host.isConnected&&!document.hidden){if(currentPage==='customers'&&!$('detail').open&&!busy)refresh();if(currentPage==='letters')letters.refresh()}},20000)
+setInterval(()=>{if(root.host.isConnected&&!document.hidden){if(currentPage==='customers'&&!$('detail').open&&!busy)refresh();if(currentPage==='letters'&&!root.querySelector('dialog[open]'))letters.refresh()}},20000)
 setInterval(()=>{if($('detail').open&&current)updateLocalTime(current)},60000)
-for(const b of $('scopes').children)b.onclick=()=>{scope=b.dataset.scope;statusFilter='all';countryFilter='';page=1;selected.clear();draw()}
+for(const b of $('scopes').children)b.onclick=()=>pickScope(b.dataset.scope)
+$('clearFilters').onclick=()=>pickScope(scope)
+$('clearSelection').onclick=()=>{selected.clear();draw()}
+$('pendingReplies').onclick=()=>pickScope('public',statusFilter==='reply_pending'?'all':'reply_pending')
+$('dueCustomers').onclick=()=>pickScope('mine',statusFilter==='due'?'all':'due')
+bindSenderProfile($,marketingRequest)
 $('newCustomer').onclick=()=>record('new')
 async function confirmOutreachTask(submission){
   const choice=$('otSkillSelect').value
   if(otStep!=='rules' || !otTargets.length || !taskSkills || !Object.hasOwn(skillKindLabels,choice) || taskSubmitting)return
-  const name=otFromTasks?$('otTaskName').value.trim():otConfigName
+  const name=$('otTaskName').value.trim()
   if(!name){$('otNotice').textContent='请填写任务名称';$('otTaskName').focus();return}
   const ids=otTargets.map(row=>row.id)
   const recipientOverrides=Object.fromEntries(otTargets.flatMap(row=>{
-    const email=row.recipientEmail||row.emails[0]
+    const email=recipientAddress(row)
     return email?[[row.id,email]]:[]
   }))
+  const senderEmail=$('otSender').value
+  if(submission==='execute'){
+    if(!deliveryMode.checked || $('otExecute').disabled)return
+    const timing=$('otSendTime').selectedOptions[0].textContent
+    const follow=$('otSendScope').selectedOptions[0].textContent
+    const recipient=ids.length===1?`收件邮箱　${recipientOverrides[ids[0]]}\n`:''
+    const repeat=$('otRepeatHint').hidden?'':$('otRepeatHint').textContent+'\n'
+    if(!window.confirm(`向所选 ${ids.length} 家客户自动发信？\n${recipient}${repeat}发件邮箱　${senderEmail||'默认发件邮箱'}\n${timing} · ${follow}\n邮件生成后将直接发送，无需逐封审阅。`))return
+  }
   taskSubmitting=true
   updateTaskButtons()
   const firstSkill=taskSkills[choice]?.name?{mode:'configured',kind:choice,revision:taskSkills[choice].revision}:{mode:'default',kind:choice}
   const rules={
-    mode:'manual',taskType:'marketing',candidateIds:ids,recipientOverrides,pool:'public',
+    mode:'manual',taskType:'marketing',candidateIds:ids,recipientOverrides,pool:'public',...(senderEmail?{senderEmail}:{}),
     useSendingMode:true,personalize:true,sendTime:$('otSendTime').value,businessHours:false,followUp:$('otSendScope').value==='follow',
     stopOnReply:true,suppressUnsubscribe:true,bounceToPublicPool:true,manualTakeoverPause:true,
     behaviorAware:false,followUpProgression:true
@@ -730,15 +1080,10 @@ async function confirmOutreachTask(submission){
     if(!r.ok)throw Error(data.message||'创建失败')
     $('outreachTaskConfig').close()
     selected.clear()
-    const msg=submission==='execute'?`已启动自动化，共 ${ids.length} 家客户`:`已创建任务草稿，共 ${ids.length} 家客户。请在邮件明细审阅并入队`
-    if(currentPage==='marketing'){
-      await loadMkConfigs()
-      $('mkSummary').textContent=msg
-      if(data.config?.id)void openMkDetail(data.config.id)
-    }else{
-      await refresh()
-      $('notice').textContent=msg
-    }
+    $('mkQuery').value='';$('mkStatusFilter').value='';taskFilter='';draw()
+    go('letters',{configId:data.config?.id,message:submission==='execute'
+      ?`任务已启动，已选 ${ids.length} 家客户，将按任务设置自动发送。`
+      :'任务已创建。草稿生成后，请在「待审阅」中确认入队。'})
   }catch(e){$('otNotice').textContent=e.message||'创建失败'}
   finally{taskSubmitting=false;updateTaskButtons()}
 }
@@ -752,69 +1097,81 @@ $('otConfirm').onclick=()=>void confirmOutreachTask('draft')
 $('otExecute').onclick=()=>void confirmOutreachTask('execute')
 $('otCancel').onclick=()=>$('outreachTaskConfig').close()
 // ---- 自动化营销 ----
-let mkConfigs=[], mkEditing=null, globalControlBusy=false
-const mkPoolLabel={public:'公海池',collected:'采集总表'}
+let mkConfigs=[], mkEditing=null, globalControlBusy=false, taskFilter='', taskLoad=0, taskLoadFailed=false
+const mkPoolLabel={public:'公海池',collected:'采集总表',mine:'我的客户'}
 async function loadMkConfigs(){
+  const request=++taskLoad
   try{
-    const r=await fetch('/local-acquisition/api/marketing-configs',{cache:'no-store'})
-    const data=await r.json()
-    if(!r.ok)throw Error(data.message||'读取失败')
-    mkConfigs=data.configs||[]
-    updateAutomationControl(mkConfigs)
-    renderMkList()
+    const data=await marketingRequest('marketing-configs')
+    if(request!==taskLoad)return false
+    mkConfigs=data.configs
+    if(taskLoadFailed)$('mkSummary').textContent=''
+    taskLoadFailed=false
+    updateAutomationControl()
     renderMkBoard()
-  }catch(e){$('mkSummary').textContent=e.message}
+    if($('marketing').open)renderMkList()
+    return true
+  }catch(error){
+    if(request!==taskLoad)return false
+    taskLoadFailed=true
+    $('mkSummary').textContent='无法读取任务。'+error.message
+    $('mkTotals').textContent=''
+    $('runningCount').hidden=true
+    $('taskBrief').textContent='任务进度未更新，点击重试'
+    $('mkGlobalToggle').disabled=true
+    for(const button of $('mkBoard').children)button.querySelector('b').textContent='—'
+    renderMkList()
+    return false
+  }
 }
-function updateAutomationControl(configs){
-  const running=configs.some(c=>c.status==='running')
-  const paused=configs.some(c=>c.status==='paused')
-  const status=running?'进行中':paused?'暂停':'开始'
-  const badge=$('mkAutomationState');badge.textContent=status;badge.dataset.state=running?'running':paused?'paused':'start'
+function updateAutomationControl(){
+  const running=mkConfigs.some(c=>c.status==='running')
+  const paused=mkConfigs.some(c=>c.status==='paused')
   const master=$('mkGlobalToggle')
-  master.title=running?'点击暂停全部运行中的自动化任务':paused?'点击继续已暂停的自动化任务':'暂无运行中的自动化任务'
-  master.disabled=globalControlBusy||(!running&&!paused)
+  master.hidden=!running&&!paused
+  master.textContent=running?'暂停手动任务':'恢复手动任务'
+  master.disabled=globalControlBusy||taskLoadFailed||(!running&&!paused)
 }
-async function refreshAutomationControl(){
-  try{
-    const r=await fetch('/local-acquisition/api/marketing-configs',{cache:'no-store'})
-    const data=await r.json()
-    if(!r.ok)throw Error(data.message||'读取自动化状态失败')
-    mkConfigs=data.configs||[]
-    updateAutomationControl(mkConfigs)
-  }catch(e){$('mkGlobalToggle').title=e.message||'自动化状态暂不可用'}
-}
-async function setAllMarketingStatus(nextStatus){
+async function toggleAllMarketing(){
   if(globalControlBusy)return
-  const targets=mkConfigs.filter(c=>['running','paused'].includes(c.status)&&c.status!==nextStatus)
-  if(!targets.length)return
-  globalControlBusy=true;updateAutomationControl(mkConfigs)
+  const pause=mkConfigs.some(c=>c.status==='running')
+  globalControlBusy=true;updateAutomationControl()
   try{
+    if(!await loadMkConfigs())return
+    const targets=mkConfigs.filter(c=>c.status===(pause?'running':'paused'))
+    if(!targets.length)return
+    const verb=pause?'暂停':'恢复'
+    if(!window.confirm(`确认${verb} ${targets.length} 个发信任务？${pause?'':'恢复后，符合条件的邮件将按任务规则发送。'}自动开发不受影响。`))return
     for(const config of targets){
-      const r=await fetch('/local-acquisition/api/marketing-configs/'+encodeURIComponent(config.id),{method:'PUT',headers:{'Content-Type':'application/json','X-Acquisition-Edit':'1'},body:JSON.stringify({name:config.name,status:nextStatus,rules:config.rules||{}})})
+      const r=await fetch('/local-acquisition/api/marketing-configs/'+encodeURIComponent(config.id),{method:'PUT',headers:{'Content-Type':'application/json','X-Acquisition-Edit':'1'},body:JSON.stringify({name:config.name,status:pause?'paused':'running',rules:config.rules||{}})})
       const data=await r.json()
       if(!r.ok)throw Error(data.message||`「${config.name}」控制失败`)
     }
+    $('mkSummary').textContent=`已${verb} ${targets.length} 个发信任务`
     await loadMkConfigs()
-    $('notice').textContent=nextStatus==='paused'?'已暂停所有运行中的自动化任务':'已继续所有暂停中的自动化任务'
-    $('mkSummary').textContent=nextStatus==='paused'?'所有运行中的任务已暂停':'所有暂停中的任务已继续'
-  }catch(e){$('notice').textContent=e.message||'任务总控制失败';$('mkSummary').textContent=e.message||'任务总控制失败';await loadMkConfigs()}
-  finally{globalControlBusy=false;updateAutomationControl(mkConfigs)}
+  }catch(e){$('mkSummary').textContent='操作未全部完成，请核对各任务状态。'+e.message;await loadMkConfigs()}
+  finally{globalControlBusy=false;updateAutomationControl()}
 }
-function handleAutomationButton(){
-  if(selected.size){queue([...selected],'自动化营销',true);return}
-  $('notice').textContent='请先勾选客户，再点击「自动化」创建并启动任务'
-}
-async function toggleAllMarketing(){
-  await refreshAutomationControl()
-  if(mkConfigs.some(c=>c.status==='running'))await setAllMarketingStatus('paused')
-  else if(mkConfigs.some(c=>c.status==='paused'))await setAllMarketingStatus('running')
+function taskMatches(config,key){
+  if(key==='review'||key==='attention')return config.progress?.counts[key]>0
+  return !key || config.status===key
 }
 function renderMkBoard(){
-  const progress=mkConfigs.map(task=>task.progress).filter(Boolean)
-  $('mkStatTotal').textContent=String(mkConfigs.length)
-  $('mkStatReview').textContent=String(progress.reduce((n,item)=>n+item.counts.review,0))
-  $('mkStatSent').textContent=String(progress.reduce((n,item)=>n+item.messages,0))
-  $('mkStatOther').textContent=String(progress.reduce((n,item)=>n+item.counts.attention,0))
+  const totals={review:0,attention:0,sent:0,running:0}
+  for(const task of mkConfigs){
+    if(task.status==='running')totals.running++
+    if(!task.progress)continue
+    totals.review+=task.progress.counts.review
+    totals.attention+=task.progress.counts.attention
+    totals.sent+=task.progress.messages
+  }
+  $('mkTotals').textContent=`累计发送 ${totals.sent} 封 · ${totals.review} 封待审阅 · ${totals.attention} 家需处理`
+  $('runningCount').hidden=!totals.running
+  $('runningCount').textContent=totals.running+' 个任务运行中'
+  $('taskBrief').textContent=totals.review||totals.attention?`手动任务 · ${totals.review} 封待审阅 · ${totals.attention} 家需处理`:'统一审阅手动任务和自动开发信，查看每封邮件的发送结果'
+  for(const button of $('mkBoard').children){
+    button.querySelector('b').textContent=mkConfigs.filter(task=>taskMatches(task,button.dataset.taskFilter)).length
+  }
 }
 function taskRulesView(rules){
   const tags=node('span',null,'mk-tags')
@@ -849,48 +1206,93 @@ function taskProgressView(progress){
   box.append(caption,bar,legend)
   return box
 }
-function renderMkList(){
-  const query=$('mkQuery').value.trim().toLowerCase(), status=$('mkStatusFilter').value
-  const matches=mkConfigs.filter(config=>(!status||config.status===status)&&config.name.toLowerCase().includes(query))
-  $('mkRows').replaceChildren(...matches.map(c=>{
-    const tr=node('tr')
-    const cell=(...children)=>{const td=node('td');td.append(...children);tr.append(td);return td}
-    const rules=c.rules||{}
-    const targetLabel=rules.mode==='manual'?'手动选客':(mkPoolLabel[rules.pool]||'规则选客')
-    const identity=node('div',null,'task-identity')
-    const name=node('button',c.name,'task-name-link')
-    name.onclick=()=>void openMkDetail(c.id)
-    identity.append(name,otStatusBadge(c.status==='paused'?'pending':c.status,taskStatuses[c.status]||c.status))
-    cell(identity,node('small',targetLabel))
-    cell(taskProgressView(c.progress))
-    cell(taskRulesView(rules))
-    cell(node('time',dateText(c.createdAt)))
-    const actions=node('div',null,'task-row-actions')
-    const detail=node('button','详情');detail.onclick=()=>void openMkDetail(c.id)
-    actions.append(detail)
-    const more=node('details',null,'task-actions-menu')
-    more.append(node('summary','更多'))
-    const options=node('div',null,'task-actions-options')
-    if(c.status==='running'||c.status==='paused'){
-      const toggle=node('button',c.status==='running'?'暂停':'继续')
-      toggle.onclick=()=>{more.open=false;void toggleMkEnabled(c)}
-      options.append(toggle)
+function taskCard(config){
+  const {id,name,status,rules={},progress}=config
+  const card=node('article',null,'task-card workspace')
+  const top=node('header')
+  const identity=node('div',null,'task-identity')
+  const title=node('button',name,'task-name-link')
+  title.onclick=()=>void openMkDetail(id)
+  identity.append(title,otStatusBadge(status==='paused'?'pending':status,taskStatuses[status]||status))
+  const actions=node('div',null,'task-row-actions')
+  const counts=progress?.counts
+  const priority=['review','attention'].includes(taskFilter)?taskFilter:counts?.attention?'attention':counts?.review?'review':''
+  const action=node('button',priority==='review'?'审阅草稿':priority==='attention'?'查看待办':'查看详情',priority?'primary':'')
+  action.onclick=()=>void openMkDetail(id,false,'',priority)
+  const more=node('details',null,'task-actions-menu')
+  const summary=node('summary','更多')
+  summary.setAttribute('aria-label','更多操作 · '+name)
+  more.append(summary)
+  const options=node('div',null,'task-actions-options')
+  if(status==='running'||status==='paused'){
+    const toggle=node('button',status==='running'?'暂停任务':'恢复任务')
+    toggle.onclick=()=>{
+      more.open=false
+      if(status!=='paused'||window.confirm('恢复「'+name+'」？符合条件的邮件将按任务规则发送。'))void toggleMkEnabled(config)
     }
-    const edit=node('button','编辑')
-    edit.onclick=()=>{more.open=false;openMkEditor(c)}
-    const remove=node('button','删除')
-    remove.onclick=()=>{more.open=false;void deleteMk(c)}
-    options.append(edit,remove);more.append(options);actions.append(more)
-    cell(actions)
-    return tr
-  }))
-  if(!matches.length){
-    const tr=node('tr'),td=node('td',mkConfigs.length?'没有符合筛选条件的任务':'暂无任务','task-empty')
-    td.colSpan=5;tr.append(td);$('mkRows').append(tr)
+    options.append(toggle)
   }
+  const edit=node('button','编辑任务')
+  edit.onclick=()=>{more.open=false;openMkEditor(config)}
+  const remove=node('button','删除任务','danger')
+  remove.onclick=()=>{more.open=false;void deleteMk(config)}
+  options.append(edit,remove);more.append(options)
+  const viewMail=node('button','查看邮件')
+  viewMail.onclick=()=>{
+    $('marketing').close()
+    void letters.openSource(id)
+  }
+  actions.append(action,viewMail,more)
+  top.append(identity,actions)
+  const meta=node('div',null,'task-meta')
+  const sender=rules.senderEmail || rules.companyScope?.sender
+  meta.append(node('span',[rules.mode==='manual'?'手动选客':mkPoolLabel[rules.pool]||'规则选客',sender].filter(Boolean).join(' · ')),node('time','创建于 '+shortDate(config.createdAt)))
+  const timers=taskRuleTags(rules).map(item=>item.label)
+  card.append(top,meta,taskProgressView(progress),node('p',timers.join(' · '),'task-policy'))
+  return card
 }
+root.addEventListener('click',event=>{
+  for(const menu of root.querySelectorAll('.task-actions-menu[open]')){
+    if(!menu.contains(event.target))menu.open=false
+  }
+})
+root.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return
+  const menu=event.target.closest?.('.task-actions-menu[open]')
+  if(menu){menu.open=false;menu.querySelector('summary').focus()}
+})
+function chooseTaskFilter(key){
+  taskFilter=key
+  $('mkStatusFilter').value=key==='running'?'running':''
+  renderMkList()
+}
+function renderMkList(){
+  const query=$('mkQuery').value.trim().toLowerCase(),status=$('mkStatusFilter').value
+  for(const button of $('mkBoard').children){
+    button.setAttribute('aria-pressed',String(button.dataset.taskFilter===taskFilter && (!status||status==='running')))
+  }
+  const matches=taskLoadFailed?[]:mkConfigs.filter(config=>taskMatches(config,taskFilter)&&(!status||config.status===status)&&config.name.toLowerCase().includes(query))
+  $('mkRows').replaceChildren(...matches.map(taskCard))
+  if(matches.length)return
+  const empty=node('div',null,'workspace list-empty')
+  const fresh=!mkConfigs.length
+  const hint=taskLoadFailed?'任务暂时无法加载':fresh?'还没有发信任务':'没有符合条件的任务'
+  const action=node('button',taskLoadFailed?'重新加载':fresh?'选择客户建任务':'查看全部任务')
+  action.onclick=()=>{
+    if(taskLoadFailed){void loadMkConfigs();return}
+    if(fresh){$('marketing').close();void openTaskPicker();return}
+    $('mkQuery').value=''
+    chooseTaskFilter('')
+  }
+  empty.append(node('strong',hint),action)
+  $('mkRows').append(empty)
+}
+for(const button of $('mkBoard').children)button.onclick=()=>chooseTaskFilter(button.dataset.taskFilter)
 $('mkQuery').oninput=renderMkList
-$('mkStatusFilter').onchange=renderMkList
+$('mkStatusFilter').onchange=()=>{
+  taskFilter=$('mkStatusFilter').value==='running'?'running':''
+  renderMkList()
+}
 function openMkEditor(config){
   mkEditing=config
   const rules=config.rules||{}
@@ -938,7 +1340,7 @@ async function deleteMk(config){
     void loadMkConfigs()
   }catch(e){$('mkSummary').textContent=e.message}
 }
-const mkEnrollStatusText={pending:'待发送',waiting:'等待跟进',auto_reply:'自动回复',no_current_demand:'暂时没需求',retrying:'等待重试',send_failed:'发送失败',send_uncertain:'投递待核对',replied:'已回复',unsubscribed:'已退订',bounced_hard:'硬退信',complained:'投诉',manual_takeover:'人工接管',unsuitable:'已停止',completed:'已完成'}
+const mkEnrollStatusText={pending:'待发送',waiting:'等待跟进',auto_reply:'自动回复',no_current_demand:'暂时没需求',retrying:'等待重试',send_failed:'发送失败',send_uncertain:'投递待核对',replied:'已回复',unsubscribed:'已退订',bounced_hard:'硬退信',complained:'投诉',manual_takeover:'人工接管',unsuitable:'已停止',completed:'已完成',cancelled:'已取消发送'}
 async function marketingRequest(path,input,method='POST'){
   const response=await fetch('/local-acquisition/api/'+path,input===undefined?{cache:'no-store'}:{
     method,headers:{'Content-Type':'application/json','X-Acquisition-Edit':'1'},body:JSON.stringify(input)
@@ -1005,7 +1407,7 @@ let detailRevision='', executionActivity=null, executionKey='', executionPolling
 
 function renderExecution(){
   const entry=detailEnrollments.find(item=>item.id===activeMessageId)
-  const activity=executionActivity?.id===activeMessageId ? executionActivity.value : null
+  const activity=entry?.status!=='cancelled' && executionActivity?.id===activeMessageId ? executionActivity.value : null
   const steps=executionView(entry,activity)
   const round=activity ? (activity.round===1?'首封':'第 '+activity.round+' 封') : ''
   const summary=entry ? [entry.company,round,messageStatus(entry)].filter(Boolean).join(' · ') : '等待客户进入任务'
@@ -1060,7 +1462,10 @@ function updateDraftButtons(){
   const count=draftSelection.size
   $('mkDraftQueue').textContent=count?'所选邮件入队（'+count+'）':'所选邮件入队'
   $('mkDraftRewrite').textContent=count?'重写所选（'+count+'）':'重写所选'
-  $('mkDraftQueue').disabled=unavailable
+  const showActions=!!count || detailEnrollments.some(editableDraft)
+  $('mkDraftQueue').hidden=$('mkDraftRewrite').hidden=!showActions
+  $('mkDraftQueue').disabled=unavailable || detailTask?.status!=='running'
+  $('mkPausedHint').hidden=!showActions || detailTask?.status!=='paused'
   $('mkDraftRewrite').disabled=unavailable
   $('mkDraftRefresh').disabled=draftBusy
 }
@@ -1142,6 +1547,12 @@ function showGeeksendResults(preview,entry){
         send.checkedAt?'最近查询 '+dateText(send.checkedAt):'',
         send.canRefresh && send.nextCheckAt?'可查询时间 '+dateText(send.nextCheckAt):''
       ].filter(Boolean).join(' · ')))
+      if(enterprise&&send.status==='sent'){
+        const details=node('button','发信详情')
+        details.type='button'
+        details.onclick=()=>void openSentEmail(send.id,send.openedAt,entry.email)
+        row.append(letters.engagement(send),details)
+      }
       if(send.note)row.append(node('p',send.note))
       if(send.canRefresh){
         const button=node('button','查询发送结果')
@@ -1262,6 +1673,7 @@ async function submitDrafts(action,items){
     $('mkDraftNotice').textContent='所选草稿中有未保存的修改，请先保存。'
     return
   }
+  if(action==='queue' && !window.confirm(`确认将 ${items.length} 封草稿加入发送队列？入队后按本任务设置投递。`))return
   const id=detailTask.id
   draftBusy=true;updateDraftButtons()
   try{
@@ -1285,9 +1697,12 @@ $('mkDraftQueue').onclick=()=>void submitDrafts('queue',[...draftSelection.value
 $('mkDraftRewrite').onclick=()=>void submitDrafts('rewrite',[...draftSelection.values()])
 $('mkMessageQuery').oninput=renderMessageList
 $('mkMessageState').onchange=renderMessageList
-$('mkDetail').addEventListener('close',()=>{detailRequest++})
+$('mkDetail').addEventListener('close',()=>{
+  detailRequest++
+  if(currentPage==='letters'&&!$('marketing').open)void letters.load()
+})
 
-async function openMkDetail(id,refreshing=false,enrollmentId=''){
+async function openMkDetail(id,refreshing=false,enrollmentId='',initialFilter=''){
   const dialog=$('mkDetail')
   if(refreshing&&!dialog.open)return
   const request=++detailRequest
@@ -1295,6 +1710,7 @@ async function openMkDetail(id,refreshing=false,enrollmentId=''){
     detailTask=null;detailEnrollments=[];activeMessageId=''
     detailRevision='';executionActivity=null;executionKey=''
     draftSelection.clear();draftEdits.clear()
+    dialog.querySelector('.task-execution').open=false
     $('mkDetailName').textContent='任务详情'
     $('mkDetailMeta').textContent='正在读取…'
     $('mkDetailRules').replaceChildren()
@@ -1330,7 +1746,7 @@ async function openMkDetail(id,refreshing=false,enrollmentId=''){
     $('mkDetailName').textContent=config.name
     const origin=config.rules?.mode==='manual'?'手动选客':(mkPoolLabel[config.rules?.pool]||'规则选客')
     const status=taskStatuses[config.status]||config.status
-    $('mkDetailMeta').textContent=[status,origin,dateText(config.createdAt)].join(' · ')
+    $('mkDetailMeta').textContent=[status,origin,config.rules?.senderEmail||config.rules?.companyScope?.sender,shortDate(config.createdAt)].filter(Boolean).join(' · ')
     $('mkDetailRules').replaceChildren(taskRulesView(config.rules||{}))
     const progress=config.progress || summarizeTask(config.rules,config.status,detailEnrollments)
     $('mkDetailProgress').replaceChildren(taskProgressView(progress))
@@ -1342,7 +1758,7 @@ async function openMkDetail(id,refreshing=false,enrollmentId=''){
     }
     filter.replaceChildren(new Option('全部邮件状态',''),...Object.entries(taskProgressLabels)
       .filter(([key])=>counts.has(key)).map(([key,label])=>new Option(label+'（'+counts.get(key)+'）',key)))
-    if(counts.has(old))filter.value=old
+    if(counts.has(initialFilter||old))filter.value=initialFilter||old
     $('mkDraftNotice').textContent=stale?'部分草稿已更新，已显示最新版本。':''
     updateDraftButtons()
     renderMessageList()
@@ -1352,13 +1768,13 @@ async function openMkDetail(id,refreshing=false,enrollmentId=''){
   }
 }
 setInterval(()=>void pollExecution(),2500)
-setInterval(()=>{if(root.host.isConnected&&!document.hidden&&currentPage==='marketing')void loadMkConfigs()},30000)
+setInterval(()=>{if(root.host.isConnected&&!document.hidden&&$('marketing').open&&!root.querySelector('.task-actions-menu[open]'))void loadMkConfigs()},30000)
 return (entry,target)=>{
   sidebar=entry==='customers'
   if(!target){go(entry || 'search');return}
   for(const id of ['emailDetail','mkDetail','detail']) if($(id).open) $(id).close()
   if(target.type==='task'){
-    go('marketing')
+    go('letters',{configId:target.id})
     void openMkDetail(target.id,false,target.enrollmentId)
   } else go('customers',{workbenchCustomer:target})
 }

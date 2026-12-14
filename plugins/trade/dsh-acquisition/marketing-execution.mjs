@@ -25,6 +25,7 @@ export function marketingExecution(limit=10_000) {
 }
 
 export function executionView(entry,attempt) {
+  if(entry?.status==='cancelled')return []
   const steps={...attempt?.steps}
   const draft=entry?.draft
   if(entry?.status==='sending')steps.delivery={state:'waiting',detail:'等待 Geeksend 确认发送结果'}

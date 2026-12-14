@@ -60,7 +60,8 @@ export async function localLetterMail(request,{desktop,user,mailboxes,overrides,
     const rows=await mailboxes.list(user.id,user.teamId)
     return rows.filter(ready).map(({email,fromName,dailyLimit})=>({email,label:fromName || '',dailyLimit}))
   }
-  const {sender,to,body,subject,messageId}=request
+  const {sender,senderName='',to,body,subject,messageId}=request
+  if(typeof senderName!=='string' || senderName.length>120 || /[<>@"\\\p{Cc}\p{Zl}\p{Zp}]/u.test(senderName))throw unavailable()
   if(request.action!=='send' || !/^[\w.%+-]+@[\w.-]+\.[a-z]{2,}$/i.test(to) ||
     typeof subject!=='string' || !subject.trim() || /[\r\n]/.test(subject) || !body?.trim() ||
     !/^[\w.-]+@[\w.-]+$/.test(messageId))throw unavailable()
@@ -73,7 +74,7 @@ export async function localLetterMail(request,{desktop,user,mailboxes,overrides,
   if(!Array.isArray(stops) || desktopSession(desktop.home)?.token!==session.token)return {blocked:true}
   if(stops.length)return {blocked:true,reason:stops[0]?.reason}
   const content=body.trim()+'\n\n'+MARKETING_OPT_OUT
-  const info=await send({...user,...overrides(box)},{to,subject,body:content,html:formatMarketingEmail(content),
+  const info=await send({...user,...overrides(box),emailSenderName:senderName.trim() || box.fromName || box.email},{to,subject,body:content,html:formatMarketingEmail(content),
     messageId:'<'+messageId+'>',htmlAlways:true,appendOptOut:false})
   if(!info.accepted?.some(value=>String(value).toLowerCase()===to))throw unavailable()
   return {sent:true}

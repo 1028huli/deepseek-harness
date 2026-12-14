@@ -36,6 +36,19 @@ function splitSignature(text){
   return {body:text,signature:''}
 }
 
+/** Add the configured signature only to newly generated copy.
+ * @param text Model output before review.
+ * @param profile Sender details from the current account.
+ * @returns Plain text with one closing and the sender's name and company.
+ */
+export function signGeneratedEmail(text,profile){
+  if(!profile.englishName)return text
+  const {body}=splitSignature(text.trim())
+  const signature=[profile.englishName,profile.companyName].filter(Boolean).join('\n')
+  const content=body.endsWith('\n'+signature) ? body.slice(0,-signature.length).trimEnd() : body
+  return content+'\n\nBest regards,\n'+signature
+}
+
 /** Render marketing drafts while keeping the body, sign-off, and opt-out visually separate. */
 export function formatMarketingEmail(body){
   const paragraphs = body.replace(/\r\n?/g,'\n').trim().split(/\n(?:[\t ]*\n)+/).map(part=>part.trim()).filter(Boolean)

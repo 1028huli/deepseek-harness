@@ -4,6 +4,8 @@ import { desktopSession } from './desktop-settings.mjs'
 import { companyReceipts,companyRead,writeCompanyMail } from './company-mail.mjs'
 import { requestLetterMail } from './letter-mail.mjs'
 import { emailVerificationMessages,emailVerificationRecords } from './email-verification.mjs'
+import { preferredGeeksendAccount } from './geeksend-sending.mjs'
+import { draftMatchesRound } from './marketing-drafts.mjs'
 import { readPipeline } from './pipeline.mjs'
 
 const initial = {enabled:false,automatic:false,timed:false,silent:false,reply:false,rounds:2,days:2,revision:0}
@@ -21,6 +23,12 @@ export function isLetterQueue(config) {
 export function letterSource(pool,desktop,owner,team,configured) {
   return {
     owner,team,configured,enterprise:!!desktop,
+    profileIdentity(){
+      const actor=desktopSession(desktop.home)?.actor
+      if (!actor?.id || !actor.teamId || actor.role==='super_admin') throw problem(401,'请先登录公司业务账号')
+      return [desktop.server,actor.teamId,actor.id]
+    },
+    session:desktop ? ()=>desktopSession(desktop.home)?.token : undefined,
     receipts:options=>companyReceipts(desktop,options),
     history:desktop ? ()=>companyReceipts(desktop) : undefined,
     mail:request=>requestLetterMail(process,request),
@@ -59,11 +67,102 @@ export function letterSource(pool,desktop,owner,team,configured) {
       const [[row]]=await pool.execute("SELECT 1 FROM dsh_geeksend_accounts WHERE owner_id=? AND team_id=? AND status='ready' LIMIT 1",[owner,team])
       return !!row
     },
+    async localAccounts(){
+      const [rows]=await pool.execute("SELECT id,email,status FROM dsh_geeksend_accounts WHERE owner_id=? AND team_id=? AND status='ready' ORDER BY email,id",[owner,team])
+      return rows
+    },
   }
 }
 
 function preferences(config){
   return config ? JSON.parse(config.configJson).letters : initial
+}
+
+function campaignSender(rules,previous,settings,senders){
+  return rules.senderEmail || previous?.sender || settings.sender || (senders.length===1 ? senders[0] : '')
+}
+
+function customerIndex(rows){
+  const index=new Map(rows.map(row=>[row.id,row]))
+  for(const row of rows)if(row.customerId && !index.has('customer:'+row.customerId))index.set('customer:'+row.customerId,row)
+  return index
+}
+
+/** Keep each task's authority separate from the device's automatic queue settings. */
+function queueSources(store,user,auto,proof,state,accounts){
+  const sources=new Map()
+  const preferred=accounts && preferredGeeksendAccount(accounts,[
+    store.marketingSettings?.find(setting=>setting.teamId===user.teamId)?.senderEmail,
+    store.users?.find(member=>member.id===user.id && member.teamId===user.teamId)?.outboundEmail,
+  ])
+  for(const config of store.marketingConfigs){
+    if(config.teamId!==user.teamId || config.ownerId!==user.id)continue
+    const automatic=isLetterQueue(config)
+    if(automatic && config!==auto)continue
+    const rules=JSON.parse(config.configJson)
+    const scope=automatic ? rules.letters : rules.companyScope
+    if(state.enterprise && (!scope || scope.owner!==proof.owner || scope.team!==proof.team))continue
+    let sender
+    if(state.enterprise)sender=scope.sender || (automatic?'':campaignSender(rules,scope,state.settings,state.senders))
+    else if(accounts)sender=(rules.geeksendAccountId?accounts.find(item=>item.id===rules.geeksendAccountId):preferred)?.email || ''
+    else sender=rules.senderEmail || ''
+    sources.set(config.id,{configId:config.id,source:automatic?'auto':'task',
+      taskName:automatic?'自动开发信':config.name,taskStatus:config.status,sender,
+      senderReady:state.enterprise?state.senders.includes(sender):accounts?!!sender:state.senderReady})
+  }
+  return sources
+}
+
+const recipientKey=(identity,email)=>JSON.stringify([identity,email.trim().toLowerCase()])
+
+/** A message may have several recipients. Only the matching recipient's cloud receipt confirms a delivery. */
+async function queueDeliveries(source,store,user,sources,rows,directory){
+  const logs=new Map()
+  for(const log of store.outboundEmailLogs){
+    if(log.teamId!==user.teamId || log.ownerId!==user.id || !sources.has(log.sequenceId) || !log.messageId || !log.to)continue
+    if(directory && !directory.get(log.entityId)?.emails.includes(log.to.toLowerCase()))continue
+    if(!source.enterprise && log.dispatchStatus!=='sent')continue
+    logs.set(recipientKey(log.messageId,log.to),log)
+  }
+  const receipts=new Map()
+  if(source.enterprise && logs.size){
+    const targets=[...logs.values()].map(({messageId,to})=>({messageId,to}))
+    const records=await source.receipts({targets})
+    for(const item of records){
+      if(item.status==='sent' && item.recipients.length===1)receipts.set(recipientKey(item.id,item.recipients[0]),item)
+    }
+  }
+  const enrollments=new Map(rows.map(row=>[recipientKey([row.configId,row.entityId],row.email),row]))
+  const sent=[],customers=new Map()
+  let missing=0
+  for(const [key,log] of logs){
+    const record=source.enterprise ? receipts.get(key) : log
+    if(!record){
+      if(log.dispatchStatus==='sent')missing++
+      continue
+    }
+    if(directory){
+      const id=directory.get(log.entityId).id,email=log.to.toLowerCase()
+      const key=recipientKey(id,email)
+      const info=customers.get(key) || {id,email,count:0}
+      info.count++
+      if(!info.at || record.createdAt>info.at)info.at=record.createdAt
+      customers.set(key,info)
+      continue
+    }
+    const row=enrollments.get(recipientKey([log.sequenceId,log.entityId],log.to))
+    const openedAt=record.openedAt || record.firstOpenedAt || record.lastOpenedAt
+    const clickedAt=record.clickedAt || record.lastClickedAt
+    sent.push({...sources.get(log.sequenceId),id:row?.id,company:record.company || row?.company || '',
+      messageId:log.messageId,email:log.to,at:source.enterprise ? record.createdAt : log.sentAt,
+      sender:record.sender || log.senderEmail || '',subject:record.subject || log.subject || '',
+      openedAt,clickedAt,openCount:record.openCount ?? Number(!!openedAt),clickCount:record.clickCount ?? Number(!!clickedAt),
+      repliedAt:record.repliedAt,bouncedAt:record.bouncedAt,unsubscribedAt:record.unsubscribedAt,
+      complainedAt:record.complainedAt,stopReason:record.stopReason})
+  }
+  if(directory)return {deliveries:[...customers.values()],missing}
+  sent.sort((a,b)=>String(b.at).localeCompare(String(a.at)))
+  return {sent,sentNotice:missing?'有 '+missing+' 封邮件尚未匹配到云端回执，请到邮件中心查看完整记录':''}
 }
 
 function owned(row,owner) {
@@ -73,23 +172,85 @@ function owned(row,owner) {
     !['rejected','unsubscribed','bounced'].includes(row.replyClassification)
 }
 
-function otherWork(store,config){
-  const ids=new Set(),emails=new Set()
+// Each manual submission links only the same customer's address in the same account.
+function sharedCampaigns(store,config,data,index){
+  const shared=new Map(),campaigns=new Map(),entries=new Map(),selections=new Map()
   for(const task of store.marketingConfigs){
-    if(task.teamId!==config.teamId || task.id===config.id || !['running','paused'].includes(task.status)) continue
-    for(const id of JSON.parse(task.configJson).candidateIds || [])ids.add(id)
+    if(task.teamId!==config.teamId || task.ownerId!==config.ownerId)continue
+    const rules=JSON.parse(task.configJson)
+    const scope=isLetterQueue(task)?rules.letters:rules.companyScope
+    if(!scope || scope.owner!==data.owner || scope.team!==data.team)continue
+    campaigns.set(task.id,rules)
+    if(rules.mode!=='manual')continue
+    for(const target of rules.candidateIds || []){
+      const row=index.get(target)
+      if(!row)continue
+      const email=rules.recipientOverrides?.[target]?.trim().toLowerCase() || address(row)
+      if(email && row.emails.includes(email))selections.set(recipientKey(task.id,email),row)
+    }
   }
-  for(const item of store.marketingEnrollments){
-    if(item.teamId!==config.teamId || item.configId===config.id)continue
-    ids.add(item.entityId)
-    emails.add(item.email.toLowerCase())
+  for(const entry of store.marketingEnrollments){
+    if(entry.teamId!==config.teamId || !campaigns.has(entry.configId))continue
+    entries.set(recipientKey(entry.configId,entry.email),entry)
   }
-  return row=>ids.has(row.id) || ids.has('customer:'+row.customerId) || emails.has(address(row))
+  for(const [id,rules] of campaigns){
+    if(id.startsWith('letters_') || rules.mode!=='manual')continue
+    for(const {id:target,email,previous} of rules.repeatRecipients || []){
+      const row=index.get(target)
+      if(!row?.emails.includes(email) || !rules.candidateIds.includes(target) ||
+        (rules.recipientOverrides?.[target]?.toLowerCase() || address(row))!==email)continue
+      const current=entries.get(recipientKey(id,email))
+      if(current && (current.entityId!==target || !['waiting','completed','cancelled','pending','retrying','sending'].includes(current.status)))continue
+      for(const prior of previous){
+        if(id!==config.id && prior!==config.id)continue
+        const key=recipientKey(prior,email)
+        const earlier=entries.get(key)
+        if(earlier && !['pending','retrying','sending','waiting','completed','cancelled'].includes(earlier.status))continue
+        const original=earlier ? index.get(earlier.entityId) : selections.get(key)
+        if(!original || (original!==row && (!row.customerId || row.customerId!==original.customerId)))continue
+        if(!shared.has(email))shared.set(email,new Set())
+        shared.get(email).add(id===config.id?prior:id)
+      }
+    }
+  }
+  return shared
 }
 
-function priorContact(store,config,item) {
+function otherWork(store,config,shared,index){
+  const ids=new Set(),emails=new Set(),linked=new Set()
+  for(const item of store.marketingEnrollments){
+    if(item.teamId!==config.teamId || item.configId===config.id)continue
+    const email=item.email.toLowerCase()
+    if(shared?.get(email)?.has(item.configId)){
+      linked.add(JSON.stringify([item.configId,item.entityId]))
+      continue
+    }
+    ids.add(item.entityId)
+    emails.add(email)
+  }
+  for(const task of store.marketingConfigs){
+    if(task.teamId!==config.teamId || task.id===config.id || !['running','paused'].includes(task.status))continue
+    const rules=JSON.parse(task.configJson)
+    for(const id of rules.candidateIds || []){
+      const row=index?.get(id)
+      const email=rules.recipientOverrides?.[id]?.toLowerCase() || (row && address(row))
+      if(linked.has(JSON.stringify([task.id,id])) || (email && shared?.get(email)?.has(task.id)))continue
+      ids.add(id)
+      if(email)emails.add(email)
+    }
+  }
+  return (row,email=address(row))=>ids.has(row.id) || ids.has('customer:'+row.customerId) || emails.has(email)
+}
+
+function priorContact(store,config,item,shared) {
   return store.outboundEmailLogs.some(log=>log.teamId===config.teamId && log.sequenceId!==config.id &&
-    log.dispatchStatus!=='failed' && (log.to || '').toLowerCase()===item.email)
+    log.dispatchStatus!=='failed' && (log.to || '').toLowerCase()===item.email &&
+    !(log.ownerId===config.ownerId && log.dispatchStatus==='sent' && !log.bouncedAt && !log.repliedAt &&
+      shared?.get(item.email)?.has(log.sequenceId)))
+}
+
+function reservedByOther(row,config,related){
+  return (row.queued || row.marketingConfigId) && row.marketingConfigId!==config.id && !related?.has(row.marketingConfigId)
 }
 
 /** Pick one first letter per customer and address, never enrolling public or previously contacted records. */
@@ -119,7 +280,7 @@ export function newLetterTargets(store,config,directory){
 
 /** Decide whether the current local round may proceed, including the post-writing recheck. */
 export function letterPlan(settings,entry,row,reply,verdict) {
-  if(!settings.enabled || terminal.has(entry.status))return {hold:'已暂停'}
+  if(!settings.enabled || entry.status==='cancelled' || terminal.has(entry.status))return {hold:'已暂停'}
   if(!row || entry.email!==address(row) || !row.emails.includes(entry.email))return {hold:'客户或默认邮箱已变化'}
   if(!entry.touchCount){
     if(row.sent || row.replied || row.mailStatus==='reply_pending')return {hold:'客户已有发信或回复记录'}
@@ -152,7 +313,7 @@ export function createLetterQueue(source) {
     if(!enterprise)return {configured:source.configured,records:await source.verification()}
     const data=await source.read(),settings=preferences(config)
     if(settings.owner && (settings.owner!==data.owner || settings.team!==data.team))throw problem(403,'请使用原公司账号')
-    return {verificationConfigured:data.verificationConfigured,index:new Map(data.rows.map(row=>[row.id,row]))}
+    return {owner:data.owner,team:data.team,verificationConfigured:data.verificationConfigured,index:customerIndex(data.rows)}
   }
   function verified(data,entry){
     if(!(enterprise ? data.verificationConfigured===true : data.configured))return 'unconfigured'
@@ -170,31 +331,39 @@ export function createLetterQueue(source) {
     if(!settings)throw problem(409,'请先保存原任务，确认公司与发件邮箱')
     if(data.owner!==settings.owner || data.team!==settings.team)throw problem(409,'客户数据归属变化，请重新配置发信队列')
     const [contacted,history]=await Promise.all([source.contacted(),source.history?.()])
+    const index=customerIndex(data.rows)
+    const shared=sharedCampaigns(store,config,data,index)
     const replies=new Set()
     if(history){
       const own=new Set(store.outboundEmailLogs.filter(log=>log.teamId===config.teamId && log.ownerId===config.ownerId &&
-        log.sequenceId===config.id && log.dispatchStatus==='sent').map(log=>log.messageId))
+        log.dispatchStatus==='sent' && (log.sequenceId===config.id || shared.get(log.to?.toLowerCase())?.has(log.sequenceId)))
+        .map(log=>recipientKey(log.messageId,log.to)))
       for(const record of history){
         const email=record.recipients[0].toLowerCase()
         if(record.repliedAt)replies.add(email)
-        if(record.bouncedAt || record.stopReason || (record.status!=='failed' && !own.has(record.id)))contacted.add(email)
+        if(record.bouncedAt || record.stopReason || record.complainedAt || record.unsubscribedAt ||
+          (record.status!=='failed' && (record.status!=='sent' || !own.has(recipientKey(record.id,email)))))contacted.add(email)
       }
     }
-    const index=new Map(data.rows.map(row=>[row.id,row]))
-    for(const row of data.rows)if(row.customerId && !index.has('customer:'+row.customerId))index.set('customer:'+row.customerId,row)
     for(const [id,row] of index)if(row.emails.some(email=>replies.has(email)))index.set(id,{...row,replied:true})
-    return {...data,contacted,index}
+    return {...data,contacted,index,shared}
   }
   return {
     enterprise,write:enterprise ? source.write : undefined,
+    senderProfileKey(user){
+      assertUser(user)
+      return JSON.stringify([user.teamId,user.id,...(enterprise ? source.profileIdentity() : [])])
+    },
     async campaignScope(store,user,rules,previous,required){
+      return (await this.campaignSetup(store,user,rules,previous,required)).scope
+    },
+    async campaignSetup(store,user,rules,previous,required){
       assertUser(user)
       const [data,boxes]=await Promise.all([source.read(),senders()])
       if(previous && (data.owner!==previous.owner || data.team!==previous.team))throw problem(403,'请使用创建任务的公司账号')
-      const selected=rules.senderEmail || previous?.sender || preferences(find(store)).sender
-      const sender=selected || (boxes.length===1 ? boxes[0].email : '')
+      const sender=campaignSender(rules,previous,preferences(find(store)),boxes.map(box=>box.email))
       if((required || sender) && !boxes.some(box=>box.email===sender))throw problem(409,'请绑定邮箱，多个邮箱时请在开发信配置中选择发件邮箱')
-      return {owner:data.owner,team:data.team,sender}
+      return {scope:{owner:data.owner,team:data.team,sender},rows:data.rows}
     },
     async campaignScan(store,config){
       if(config.ownerId!==source.owner || config.teamId!==source.team)throw problem(403,'任务负责人已变化')
@@ -204,18 +373,27 @@ export function createLetterQueue(source) {
       const ids=manual ? rules.candidateIds : data.rows.filter(row=>rules.pool==='public'
         ? row.customerId && row.poolStatus==='public' : row.candidate && !row.customerId)
         .map(row=>rules.pool==='public'?'customer:'+row.customerId:row.id)
-      const targets=[],used=new Set(),busy=otherWork(store,config)
+      const targets=[],used=new Set(),busy=otherWork(store,config,data.shared,data.index)
       for(const id of new Set(ids)){
         const row=data.index.get(id)
         if(!row || (row.poolStatus!=='public' && (row.customerId ? row.assignee!==data.owner : row.candidateOwner!==data.owner)))continue
         const email=rules.recipientOverrides?.[id]?.trim().toLowerCase() || address(row)
+        const related=data.shared.get(email)
         if(!email || id.length>64 || email.length>200 || !row.emails.includes(email) || used.has(email) ||
-          busy(row) || data.contacted.has(email) || priorContact(store,config,{email}) ||
-          row.replied || row.mailStatus==='reply_pending' || rejected.has(row.salesStage || row.stage) ||
+          busy(row,email) || data.contacted.has(email) || priorContact(store,config,{email},data.shared) ||
+          row.replied || ['replied','reply_pending','auto_reply'].includes(row.mailStatus) || row.mailDelivery?.status==='bounced' ||
+          rejected.has(row.salesStage || row.stage) ||
           terminal.has(row.marketingStatus) || ['rejected','unsubscribed','bounced'].includes(row.replyClassification) ||
-          (row.queued || row.marketingConfigId) && row.marketingConfigId!==config.id)continue
+          reservedByOther(row,config,related))continue
         const entry=store.marketingEnrollments.find(e=>e.configId===config.id && e.entityId===id)
-        if(row.sent && !entry?.touchCount)continue
+        if(row.sent && !entry?.touchCount && !related)continue
+        if(related && source.latestReply){
+          let replied=false
+          for(const sequence of related){
+            if(await source.latestReply(sequence,email)){replied=true;break}
+          }
+          if(replied)continue
+        }
         targets.push({id,email,company:row.company,contact:row.contact || '',country:row.country || ''})
         used.add(email)
       }
@@ -291,23 +469,96 @@ export function createLetterQueue(source) {
       const inbox=await source.latestReply(config.id,entry.email)
       return inbox && (!local || inbox.at>local.at || (inbox.at===local.at && !local.content)) ? inbox : local
     },
+    async cancel(store,user,drafts,input,processing){
+      assertUser(user)
+      const session=source.session?.()
+      const proof=enterprise ? await source.read() : null
+      if(source.session?.()!==session)throw problem(401,'公司会话已变化，请刷新')
+      const config=store.marketingConfigs.find(c=>c.id===input.configId && c.ownerId===user.id && c.teamId===user.teamId)
+      const entry=store.marketingEnrollments.find(e=>e.id===input.id && e.configId===config?.id && e.teamId===user.teamId)
+      if(!config || !entry)throw problem(404,'未找到这封邮件，请刷新队列')
+      const rules=JSON.parse(config.configJson)
+      const scope=isLetterQueue(config)?rules.letters:rules.companyScope
+      if(enterprise && (!scope || scope.owner!==proof.owner || scope.team!==proof.team))throw problem(403,'请使用创建任务的公司账号')
+      // A worker holds this enrollment through the entire send, including the receipt write.
+      const prefix='mk_'+entry.id+'_'+(entry.touchCount+1)+'_try'
+      if(processing.has(entry.id) || entry.status==='sending' || entry.status==='send_uncertain' ||
+        store.outboundEmailLogs.some(log=>log.teamId===user.teamId && log.ownerId===user.id &&
+          log.requestId?.startsWith(prefix) && log.dispatchStatus!=='failed')){
+        throw problem(409,'邮件正在处理或已有投递记录，请刷新核对结果')
+      }
+      const draft=drafts.get(entry.id)
+      const current=draftMatchesRound(draft,entry)
+      if(!['running','paused'].includes(config.status) || !['pending','retrying','waiting','auto_reply','no_current_demand'].includes(entry.status) ||
+        entry.email!==input.email || entry.touchCount!==input.touchCount ||
+        (current ? draft.status!=='queued' || draft.revision!==input.revision : !entry.touchCount || input.revision!==0)){
+        throw problem(409,'这封邮件已变化，请刷新后重新确认')
+      }
+      const updatedAt=new Date().toISOString()
+      Object.assign(entry,{status:'cancelled',nextSendAt:'',lastError:'',updatedAt})
+      if(!isLetterQueue(config) && rules.mode==='manual' && rules.candidateIds?.length){
+        const members=store.marketingEnrollments.filter(e=>e.configId===config.id && e.teamId===user.teamId)
+        const cancelled=new Set(members.filter(e=>e.status==='cancelled').map(e=>e.entityId))
+        if(members.every(e=>e.status==='cancelled') && rules.candidateIds.every(id=>cancelled.has(id))){
+          Object.assign(config,{status:'cancelled',updatedAt})
+        }
+      }
+      try{await store.persist()}
+      catch(error){
+        console.warn('[letters] cancellation persistence failed',error.name)
+        throw problem(503,'未能保存取消状态，请暂停任务并核对本机存储')
+      }
+      if(current){
+        try{drafts.removeQueued(entry,input.revision)}
+        catch(error){
+          console.warn('[letters] cancelled draft cleanup failed',error.name)
+          throw problem(500,'已停止发送，但未能清理本机草稿，请检查本机存储')
+        }
+      }
+      return {ok:true}
+    },
     async view(store,user,drafts,summary=false){
       assertUser(user)
+      const session=source.session?.()
       const config=find(store)
       const settings=preferences(config)
-      const [proof,boxes]=await Promise.all([evidence(config),senders()])
-      const senderReady=enterprise ? boxes.some(box=>box.email===settings.sender) : await source.senderReady()
+      const [proof,boxes,accounts]=await Promise.all([evidence(config),senders(),!enterprise && !summary ? source.localAccounts?.() : undefined])
+      const senderReady=enterprise ? boxes.some(box=>box.email===settings.sender) : accounts ? !!accounts.length : await source.senderReady()
       const state={settings,enterprise,senders:boxes.map(box=>box.email),configured:enterprise ? proof.verificationConfigured===true : proof.configured,senderReady}
-      if(summary)return state
-      const rows=store.marketingEnrollments.filter(e=>config && e.configId===config.id && e.teamId===user.teamId).map(e=>{
+      if(source.session?.()!==session)throw problem(401,'公司会话已变化，请刷新')
+      const sources=queueSources(store,user,config,proof,state,accounts)
+      if(summary==='customers'){
+        if(!enterprise)return state
+        const report=await queueDeliveries(source,store,user,sources,[],proof.index)
+        if(source.session?.()!==session)throw problem(401,'公司会话已变化，请刷新')
+        return {...state,owner:proof.owner,team:proof.team,...report}
+      }
+      if(summary){
+        const priorRecipients=new Set(),pendingRecipients=new Set()
+        for(const entry of store.marketingEnrollments){
+          const task=sources.get(entry.configId)
+          if(entry.teamId!==user.teamId || !task)continue
+          if(enterprise && !proof.index.get(entry.entityId)?.emails.includes(entry.email))continue
+          const email=entry.email.toLowerCase()
+          if(entry.touchCount){
+            priorRecipients.add(email)
+            continue
+          }
+          if(['running','paused'].includes(task.taskStatus) && ['pending','retrying','sending'].includes(entry.status)){
+            pendingRecipients.add(email)
+          }
+        }
+        return {...state,priorRecipients:[...priorRecipients],pendingRecipients:[...pendingRecipients]}
+      }
+      const rows=store.marketingEnrollments.filter(e=>sources.has(e.configId) && e.teamId===user.teamId).map(e=>{
         const draft=drafts.get(e.id)
-        return {...e,verification:verified(proof,e),
-          draft:draft && {subject:draft.subject,body:draft.body,status:draft.status,revision:draft.revision,round:draft.round}}
+        return {...e,...sources.get(e.configId),verification:verified(proof,e),
+          draft:draft && draft.recipient===e.email ? {id:draft.id,recipient:draft.recipient,subject:draft.subject,body:draft.body,
+            status:draft.status,revision:draft.revision,round:draft.round,requiresAddressReview:draft.requiresAddressReview} : undefined}
       })
-      const sent=enterprise ? (config ? await this.receipts(store,config) : []).filter(row=>row.status==='sent')
-        .map(row=>({subject:row.subject,email:row.recipients[0],at:row.createdAt})) : store.outboundEmailLogs.filter(log=>config && log.sequenceId===config.id && log.teamId===user.teamId &&
-        log.ownerId===user.id && log.dispatchStatus==='sent').map(log=>({subject:log.subject,email:log.to,at:log.sentAt}))
-      return {...state,id:config?.id,issue,rows,sent}
+      const deliveries=await queueDeliveries(source,store,user,sources,rows)
+      if(source.session?.()!==session)throw problem(401,'公司会话已变化，请刷新')
+      return {...state,id:config?.id,issue,sources:[...sources.values()],rows,...deliveries}
     },
     async scan(store,config){
       if(saving || config!==find(store))return
@@ -324,8 +575,9 @@ export function createLetterQueue(source) {
       if(saving || config.status!=='running' || config!==find(store))return
       const data=snapshot || await directory(store,config)
       const row=data.index.get(entry.entityId)
-      if(!row || data.contacted.has(entry.email) || !owned(row,data.owner) || otherWork(store,config)(row) || priorContact(store,config,entry) ||
-        (row.queued && row.marketingConfigId!==config.id) || (row.marketingConfigId && row.marketingConfigId!==config.id))return
+      const shared=data.shared
+      if(!row || data.contacted.has(entry.email) || !owned(row,data.owner) || otherWork(store,config,shared,data.index)(row) ||
+        priorContact(store,config,entry,shared) || reservedByOther(row,config,shared?.get(entry.email)))return
       if(!snapshot && enterprise && verified(data,entry)!=='valid')return
       return row
     },

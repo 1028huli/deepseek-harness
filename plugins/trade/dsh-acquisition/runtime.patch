@@ -1755,7 +1755,7 @@
 +export type MarketingEnrollmentStatus =
 +  | "sending"
 +  | "pending" | "waiting" | "replied" | "unsubscribed" | "bounced_hard"
-+  | "complained" | "manual_takeover" | "unsuitable" | "completed"
++  | "complained" | "manual_takeover" | "unsuitable" | "completed" | "cancelled"
 +  | "auto_reply" | "reply_pending" | "no_current_demand" | "retrying" | "send_failed" | "send_uncertain";
 +
 +/** 营销序列报名：一个「客户 × 营销」的实例，记录当前步、触达次数、下次发送时间、进公海时间。 */

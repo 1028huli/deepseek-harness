@@ -124,7 +124,9 @@ export function createDesktopSync(settings, createPool, logError) {
   const acquisition=config(settings.home,'acquisition')
   const mail=config(settings.home,'mail-center')
   const pools={
-    acquisition:createPool({uri:acquisition.env.DATABASE_URL,timezone:'Z',connectionLimit:2}),
+    // The CRM writes DATETIME using the device clock. Geeksend uses UTC_TIMESTAMP().
+    acquisition:createPool({uri:acquisition.env.DATABASE_URL,connectionLimit:1}),
+    provider:createPool({uri:acquisition.env.DATABASE_URL,timezone:'Z',connectionLimit:1}),
     mail:createPool({uri:mail.env.DATABASE_URL,timezone:'Z',connectionLimit:1}),
   }
   const controller=new AbortController()
@@ -151,7 +153,7 @@ export function createDesktopSync(settings, createPool, logError) {
       watch:sends.map(({id,origin})=>({id,origin})),
     }})
     for (const entry of [...sent,...followed]) hash.set(entry.key,entry.next)
-    for (const open of json.opens) await pools.acquisition.execute(`INSERT INTO dsh_geeksend_opens
+    for (const open of json.opens) await pools.provider.execute(`INSERT INTO dsh_geeksend_opens
       (team_id,owner_id,message_id,opened_at) VALUES (?,?,?,?)
       ON DUPLICATE KEY UPDATE opened_at=LEAST(opened_at,VALUES(opened_at))`,
     [acquisition.team,acquisition.owner,open.messageId,new Date(open.openedAt)])
@@ -165,7 +167,7 @@ export function createDesktopSync(settings, createPool, logError) {
     await pools.acquisition.query(openSchema)
     await ensureDesktopMailStops(pools.acquisition)
     for await (const rows of pages(async after=>{
-      const [provider]=await pools.acquisition.execute(`SELECT request_id AS id,request_id,task_id,source,recipients,results,
+      const [provider]=await pools.provider.execute(`SELECT request_id AS id,request_id,task_id,source,recipients,results,
         context,status,sender,subject,created_at,checked_at FROM dsh_geeksend_sends WHERE team_id=? AND owner_id=? AND request_id>?
         ORDER BY request_id LIMIT 100`,[acquisition.team,acquisition.owner,after])
       return provider
@@ -178,7 +180,7 @@ export function createDesktopSync(settings, createPool, logError) {
     for (const [origin,source] of [['acquisition',acquisition],['mail',mail]]) {
       for await (const rows of pages(after=>deliveryRows(pools[origin],source,{after}),controller.signal,cursors,origin,2)) {
         const requests=[...new Set(rows.map(row=>row.request_id).filter(Boolean))]
-        const [tasks]=requests.length ? await pools.acquisition.execute(`SELECT request_id,task_id FROM dsh_geeksend_sends
+        const [tasks]=requests.length ? await pools.provider.execute(`SELECT request_id,task_id FROM dsh_geeksend_sends
           WHERE team_id=? AND owner_id=? AND request_id IN (${requests.map(()=>'?').join(',')})`,
         [acquisition.team,acquisition.owner,...requests]) : [[]]
         const records=sendRecords(rows,origin,new Map(tasks.map(row=>[row.request_id,row.task_id])))

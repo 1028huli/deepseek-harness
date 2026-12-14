@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {matchesCustomerFilters, matchesStatus, progressLabel, scopeStatistics, scopeStatuses} from './customer-status.mjs'
+import {taskBlockReason, matchesCustomerFilters, matchesStatus, progressLabel, scopeStatistics, scopeStatuses} from './customer-status.mjs'
 
 test('采集总表筛选待发和异常，公海池筛选实际投递与回复状态',()=>{
   const collected=scopeStatuses.collected.map(([key])=>key)
@@ -49,4 +49,35 @@ test('公海池可区分等待跟进和任务结束，等待发送窗口有独�
   const timed={...waiting,marketingError:'发送时间：等待当地营业时间'}
   assert.equal(progressLabel(timed),'等待当地营业时间')
   assert.equal(matchesStatus(timed,'waiting'),false)
+})
+
+test('待发信排除明确停发和默认邮箱无效的客户，改选有效地址后可恢复',()=>{
+  const row={mailStatus:'collected',emails:['a@example.test','b@example.test'],
+    emailVerification:{'a@example.test':{status:'invalid'},'b@example.test':{status:'valid'}}}
+  assert.equal(matchesStatus(row,'address_error'),true)
+  assert.equal(matchesStatus(row,'unsent'),false)
+  const corrected={...row,recipientEmail:'b@example.test'}
+  assert.equal(matchesStatus(corrected,'address_error'),false)
+  assert.equal(matchesStatus(corrected,'unsent'),true)
+  for(const change of [{salesStage:'unsuitable'},{marketingStatus:'unsubscribed'},{marketingStatus:'manual_takeover'},{emails:[]}]){
+    assert.equal(matchesStatus({...corrected,...change},'unsent'),false)
+  }
+})
+
+test('手动再发允许已发送和等待跟进的客户，待发信筛选和停发限制保持独立',()=>{
+  const sent={emails:['buyer@example.test'],sent:'2026-12-14',mailStatus:'sent'}
+  for(const change of [{},{marketingConfigId:'first',marketingStatus:'waiting'},{marketingConfigId:'first',marketingStatus:'completed'}]){
+    assert.equal(taskBlockReason({...sent,...change}),'')
+    assert.equal(matchesStatus({...sent,...change,mailStatus:'collected'},'unsent'),false)
+  }
+  for(const marketingStatus of ['pending','sending','retrying']){
+    assert.equal(taskBlockReason({...sent,marketingStatus,queued:true,marketingConfigId:'earlier'}),'')
+  }
+  for(const marketingStatus of ['send_uncertain','reply_pending','unsubscribed','complained','bounced_hard']){
+    assert.ok(taskBlockReason({...sent,marketingStatus}))
+  }
+  assert.equal(taskBlockReason({...sent,queued:true}),'')
+  assert.equal(matchesStatus({mailStatus:'collected',queued:true},'unsent'),false)
+  assert.ok(taskBlockReason({...sent,mailDelivery:{status:'bounced'}}))
+  assert.ok(taskBlockReason({...sent,replied:'2026-12-15'}))
 })

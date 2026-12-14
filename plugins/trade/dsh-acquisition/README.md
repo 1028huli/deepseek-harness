@@ -10,7 +10,9 @@ For standalone installations, launch the Web profile with the plugin installed. 
 
 ## Customer follow-up
 
-Open Customers to switch between collected leads, the public pool, and your customers. Collected records retain sources and contacts. Edit a record, convert it to a customer, or place it in the public pool. Link a similar profile or create another one. Customers created manually go directly to your list. A public profile shows its history and can be claimed. Returning it requires a reason. Both operations check the ownership version.
+Open Customer management in the sidebar. The customer workspace groups collected leads, the public pool and your customers. Use Replies to review for uncertain replies in the public pool or Follow-ups due for customers whose reminders have come due.
+
+Collected records retain sources and contacts. Edit a record, convert it to a customer, or place it in the public pool. Link a similar profile or create another one. Customers created manually go directly to your list. A public profile shows its history and can be claimed. Returning it requires a reason. Both operations check the ownership version.
 
 Each profile shows notes, reminders, sends and replies, stage changes, and ownership history. Ownership and sales stages are independent. Queued recipients appear as scheduled. A successful send or a manually recorded send moves the record into communication. Subsequent stages include unsuitable, negotiating, and regular, with S/A/B/C ratings for regular customers. Reply filters use delivery logs and matching email headers. The mail integration uses column-level read permissions.
 
@@ -26,13 +28,29 @@ The public pool uses the same reply judgment for manual and automated messages. 
 
 Harness uses the configured business account as the current owner.
 
-### Device outbox
+### Sending queue
 
-In Company Web, run `pnpm start`, sign in and open Customer management → Outreach settings. Enable the local queue to generate drafts for your collected contacts with an address and no prior send. The scheduler checks every minute while the client runs. Public, reassigned and already enrolled contacts stay out. Review, edit or rewrite drafts in the outbox, then queue the selected messages. Only addresses marked valid by Geeksend qualify. Losing the company connection, a changed recipient or an unresolved stop check blocks delivery.
+Open the sending queue from the customer workspace. Filter automatic outreach and manual tasks by source, sender, company, recipient or subject. If you select drafts from several tasks, each task keeps its own sender and delivery rules. Check partial results before processing the remaining messages. In Queued, choose Delete next to a message and confirm to cancel it and stop follow-ups to that recipient in that task. Other tasks, recipients and sent mail stay intact. You cannot recall messages already being sent.
 
-The company API supplies customers, Geeksend verification, public pool reviews and acquisition history. Both the outbox and manual campaigns use the default or sole enabled company model. Sign in and bind a mailbox in Mail center. With multiple mailboxes, choose a sender in Outreach settings. Drafting works without a mailbox. Customers need no Geeksend keys or local writing tools. Use one sending device per account. Drafts and the queue stay on that device.
+In Company Web, run `pnpm start` and sign in. The company API supplies customers, Geeksend verification, public pool reviews and acquisition history. Both workflows use the default or sole enabled company model. You can draft before binding a mailbox in Mail center. You need no Geeksend keys or local writing tools. Enable sending on only one device per account. Drafts and the queue stay on that device.
 
-Automatic sending starts off. When enabled it applies to newly collected contacts. Earlier contacts and rewritten drafts require review. Sending policy controls recipient business hours, follow-ups without replies (initially two at two-day intervals) and replies to confirmed human responses. Follow-up switches independently authorize delivery and start off. The device classifies incoming requests and shares only a category such as pricing or samples with the company model. Review uncertain replies manually. Pause the queue to suspend writing and delivery.
+Open **Sender settings** beside **New customer**. Enter your English name, company name and a one-sentence introduction. All outreach tasks for this account on this device share these details. New and rewritten emails use the introduction as background and the name and company in the signature. Company Web also uses your English name in the From field. Review existing drafts before sending. Rewrite them to apply the new details.
+
+#### Automatic outreach
+
+Open Automatic outreach settings to enable automatic drafting and choose a sender if you have multiple mailboxes. Every minute while the client runs, the queue checks for contacts you collected who have an email address and no prior send. It skips contacts in the public pool, reassigned contacts and those already in another task. Edit or rewrite drafts under Review, then select messages and queue them for delivery. Only addresses marked valid by Geeksend qualify. Losing the company connection, a changed recipient or an unresolved stop check blocks delivery.
+
+Automatic sending starts off. Once enabled, it applies only to newly collected contacts. Earlier contacts and rewritten drafts require review. Automatic outreach settings also control sending during recipient business hours, follow-ups without replies (initially two at two-day intervals) and replies to confirmed human responses. The two follow-up switches independently authorize delivery and start off. The device classifies incoming requests and shares only a category such as pricing or samples with the company model. Review uncertain replies manually. Pausing automatic outreach stops its writing and delivery. Manual tasks run independently.
+
+#### Manual tasks
+
+Select customers in the workspace and choose Create sending task to go straight to the rules. Alternatively, start a new task in the sending queue and choose recipients from collected leads, the public pool or your customers.
+
+Choose a review mode and, in Company Web, a sender. By default, the task generates drafts for you to review and queue. Automatic sending requires separate confirmation. Creating a task filters the queue to that task. Open Manage tasks to view progress, pause or resume tasks. You can create consecutive manual tasks for the same customer and address. Confirming two separate tasks with immediate automatic delivery queues two emails. Each successful send counts separately. Existing drafts still require approval and scheduled follow-ups keep their original timing. Check uncertain delivery results before sending again. Scheduled follow-ups under Queued wait until the displayed time to check delivery conditions.
+
+#### Delivery events
+
+Sent messages match cloud receipts by message ID and recipient. The customer list shows confirmed sends from this device to the selected address. Two emails to one address count as two sends. Select All 2 emails to this address to view them across tasks. Opens, clicks, replies, unsubscribes, complaints and bounces depend on recorded events. A dash indicates no data. Ordinary SMTP delivery may lack Geeksend campaign opens and clicks. Address suppression appears separately. Only unsubscribes or complaints linked to a specific message appear as events on that message.
 
 ### Geeksend email verification
 

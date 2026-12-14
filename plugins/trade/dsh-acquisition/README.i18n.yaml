@@ -9,11 +9,20 @@
   en: 03ab3c44fe2b12a6
   zh: 300fba8970541ec0
 /customer-acquisition/customer-follow-up:
-  en: 04593928d21530e0
-  zh: 7cc3a5414642d91b
-/customer-acquisition/customer-follow-up/device-outbox:
-  en: eaf64313a13fe8f4
-  zh: 396c5cf512452ec1
+  en: 1afb23d5b5f234c7
+  zh: bc1b80ca5dbfd19e
+/customer-acquisition/customer-follow-up/sending-queue:
+  en: b2ac14b2e4d815ef
+  zh: 57a712558386b82b
+/customer-acquisition/customer-follow-up/sending-queue/automatic-outreach:
+  en: 182f59c756977771
+  zh: eda6e343ef15ff36
+/customer-acquisition/customer-follow-up/sending-queue/manual-tasks:
+  en: 742d2a8401598e51
+  zh: 0ebfd3ada42ccde7
+/customer-acquisition/customer-follow-up/sending-queue/delivery-events:
+  en: 1b1d2cd4dc769273
+  zh: 4ffd4959b744f53b
 /customer-acquisition/customer-follow-up/geeksend-email-verification:
   en: fa853d2126a0dce6
   zh: f2d891de4dbe1f64

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { signGeneratedEmail } from './marketing-email-format.mjs'
 import { draftMatchesRound, marketingDrafts } from './marketing-drafts.mjs'
 
 test('首封默认待审阅，批量操作原子校验并在重启后保留已审内容', t => {
@@ -81,4 +82,29 @@ test('撤回自动入队的首封后保留原文，人工确认后不再受自�
   const queued=marketingDrafts(home).get(entry.id)
   assert.equal(queued.automatic,undefined)
   assert.equal(queued.body,'Body')
+})
+
+test('发信配置按账号保存，独立于技能和已审草稿，拒绝过期版本和多行发件人', t => {
+  const home=mkdtempSync(join(tmpdir(),'dsh-profile-'))
+  t.after(()=>rmSync(home,{recursive:true,force:true}))
+  const drafts=marketingDrafts(home)
+  const skill=drafts.saveSkill('team',{kind:'first',name:'first.md',text:'Be concise.',revision:0})
+  drafts.put({id:'one',email:'buyer@example.test'},skill,{subject:'Hello',body:'Reviewed'},'queued')
+  const input={englishName:' Alice Li ',companyName:'Acme',intro:'We make\npackaging.',revision:0}
+  const saved=drafts.saveSenderProfile('alice',input)
+  assert.deepEqual(saved,{englishName:'Alice Li',companyName:'Acme',intro:'We make packaging.',revision:1})
+  assert.throws(()=>drafts.saveSenderProfile('alice',input),{status:409})
+  for(const invalid of [{englishName:'A\r\nB'},{englishName:'"X" <x@example.test>'},{companyName:'X\nY'},{intro:'A'.repeat(301)}]){
+    assert.throws(()=>drafts.saveSenderProfile('alice',{...saved,...invalid}),{status:400})
+  }
+  const reopened=marketingDrafts(home)
+  assert.deepEqual(reopened.getSenderProfile('alice'),saved)
+  assert.equal(reopened.getSenderProfile('other').englishName,'')
+  assert.deepEqual(reopened.getSkill('team','first'),skill)
+  assert.equal(reopened.get('one').body,'Reviewed')
+  const signed='Hello\n\nBest regards,\nAlice Li\nAcme'
+  assert.equal(signGeneratedEmail('Hello',saved),signed)
+  assert.equal(signGeneratedEmail('Hello\n\nRegards,\n超级管理员',saved),signed)
+  assert.equal(signGeneratedEmail(signed,saved),signed)
+  assert.equal(signGeneratedEmail('Hello',reopened.getSenderProfile('other')),'Hello')
 })
