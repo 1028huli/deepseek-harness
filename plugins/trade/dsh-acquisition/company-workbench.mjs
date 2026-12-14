@@ -11,6 +11,10 @@ const company = 'prospect-companies/'+id
 const opportunity = 'prospect-list/'+id
 const run = 'prospect-(?:runs|super-search)/'+id
 const rules = [
+  ['GET','customer.read','customers/reply-reviews'],
+  ['POST','customer.pool.claim',customer+'/reply-review'],
+  ['GET','prospect.read','ai-engine/(?:acquire-history|jobs/'+id+')'],
+  ['POST','prospect.execute','ai-engine/acquire'],
   ['GET','customer.read','(?:pipeline|customers|'+customer+'/intelligence|prospect-companies|'+company+')'],
   ['POST','customer.create','customers'],
   ['PUT','customer.update',company+'/notes'],
@@ -75,6 +79,10 @@ export async function forwardCompanyWorkbench(settings,method,path,search,req,re
     token:session.token,body,method,signal:lifetime.signal,timeoutMs:120000,
     accept:req.headers.accept,idempotencyKey:req.headers['idempotency-key'],lastEventId:req.headers['last-event-id'],
   })
+  if(response.status===404 && path==='ai-engine/acquire-history'){
+    await response.body?.cancel()
+    throw Object.assign(Error('公司服务器尚未启用 CLI 获客历史，请联系管理员更新服务'),{status:503})
+  }
   await writeWorkbenchResponse(response,res,lifetime.signal)
   return true
 }

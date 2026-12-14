@@ -1,4 +1,6 @@
+import { handleLetterMail,localLetterMail } from '../dsh-acquisition/letter-mail.mjs'
 import { fork } from 'node:child_process'
+import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -16,10 +18,10 @@ Object.assign(process.env, config.env)
 process.env.DSH_TRADE_PRIVATE_DIR = join(home, 'private')
 const key = process.env.ACQUISITION_GATE
 delete process.env.ACQUISITION_GATE
-const { app, startServer, asyncRoute, recordOutboundEmailLog } = await import('./runtime/backend/src/server-core.ts')
+const { app, startServer, asyncRoute, recordOutboundEmailLog, sendOutboundEmail } = await import('./runtime/backend/src/server-core.ts')
 const { signToken, publicUser, requireAuth } = await import('./runtime/backend/src/auth.ts')
 const { getStore } = await import('./runtime/backend/src/store.ts')
-const { getSenderMailboxRepository } = await import('./runtime/backend/src/sender-mailbox.ts')
+const { getSenderMailboxRepository, senderMailboxOverrides } = await import('./runtime/backend/src/sender-mailbox.ts')
 const surface = require('express')()
 surface.use((req, res, next) => {
   if (req.headers.host !== '127.0.0.1:' + config.env.PORT) return res.sendStatus(403)
@@ -31,12 +33,18 @@ surface.use((req, res, next) => {
   next()
 })
 surface.use(app)
-app.listen = surface.listen.bind(surface)
+let listening
+app.listen = (...args) => {
+  const server=surface.listen(...args)
+  listening=once(server,'listening')
+  return server
+}
 const drafts = require('mysql2/promise').createPool({uri: config.env.DATABASE_URL, connectionLimit: 2})
+const desktop=desktopSettings(join(home,'../..'))
 let acquisition
-try { acquisition=JSON.parse(readFileSync(join(home,'../../acquisition/service/config.json'),'utf8')) }
+if(!desktop)try { acquisition=JSON.parse(readFileSync(join(home,'../../acquisition/service/config.json'),'utf8')) }
 catch(error) { console.warn('[mail-center] Geeksend configuration unavailable:',error.code || error.name) }
-const geeksendConfig=geeksendCredentials(acquisition?.env || {},process.env)
+const geeksendConfig=desktop ? null : geeksendCredentials(acquisition?.env || {},process.env)
 delete process.env.GEEKSEND_CLIENT_ID
 delete process.env.GEEKSEND_CLIENT_SECRET
 let startGeeksend
@@ -89,6 +97,11 @@ app.use((err, req, res, next) => {
 })
 process.on('disconnect', () => process.kill(process.pid,'SIGTERM'))
 await startServer()
+await listening
+if(desktop)handleLetterMail(process,request=>localLetterMail(request,{
+  desktop,user:getStore().users.find(u=>u.id===config.owner && u.teamId===config.team),
+  mailboxes:getSenderMailboxRepository(),overrides:senderMailboxOverrides,send:sendOutboundEmail,
+}))
 if(startGeeksend){
   const stopGeeksend=startGeeksend(config.team)
   process.once('SIGTERM',stopGeeksend)

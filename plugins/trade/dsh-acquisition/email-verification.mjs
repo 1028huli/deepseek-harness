@@ -74,7 +74,9 @@ export function geeksendClient({clientId, clientSecret}, request = fetch) {
   }
   return {
     bindMailbox(settings) { return call('/mailbox/create',settings,true) },
-    mailboxes(email) { return call('/mailbox/query',{page:1,limit:10,query:email},true) },
+    mailboxes(email,page=1) { return call('/mailbox/query',{page,limit:10,query:email},true) },
+    modifyMailbox(id,settings) { return call('/mailbox/modify',{...settings,id},true) },
+    checkMailbox(id) { return call('/mailbox/check',{id},true) },
     sendMail(message) { return call('/send/email',message,true) },
     sendResult(taskId) { return call('/send/result',{task_id:taskId},true) },
     async submit(emails) {

@@ -1,3 +1,4 @@
+import { ensureGeeksendMailboxes, saveGeeksendMailbox } from './geeksend-mailboxes.mjs'
 import { express, z } from './runtime.mjs'
 import { createHash } from 'node:crypto'
 
@@ -36,6 +37,7 @@ const headerFields = 'm.mail_key AS `key`,m.mailbox_key AS mailbox,m.folder,m.su
 
 /** Create company-scoped tables for bindings and incoming message headers. */
 export async function ensureCompanyInboxSchema(pool) {
+  await ensureGeeksendMailboxes(pool)
   await pool.query(`CREATE TABLE IF NOT EXISTS trade_mail_links (
     team_id VARCHAR(64) NOT NULL,owner_id VARCHAR(64) NOT NULL,mail_key CHAR(64) NOT NULL,
     recipient VARCHAR(254) NOT NULL,thread_key CHAR(64),message_key CHAR(64),entity_type VARCHAR(16),entity_id VARCHAR(80),
@@ -57,8 +59,16 @@ export async function ensureCompanyInboxSchema(pool) {
 }
 
 /** Serve inbox metadata below the authenticated desktop sync router. */
-export function companyInboxRoutes(pool) {
+export function companyInboxRoutes(pool,providerFor) {
   const router = express.Router()
+  router.post('/geeksend',handle(async(req,res)=>{
+    const {actor,desktopPermissions}=res.locals
+    if(!desktopPermissions.permissions['communication.send']?.length)
+      return res.status(403).json({message:'当前账号无权同步即刻达发件邮箱'})
+    res.setHeader('Cache-Control','no-store')
+    const result=await saveGeeksendMailbox(pool,providerFor(actor),actor,req.body)
+    res.json(result)
+  }))
   router.post('/import',handle(async (req,res) => {
     const data = batch.parse(req.body)
     const owner = scope(res.locals)
@@ -103,7 +113,10 @@ export function companyInboxRoutes(pool) {
       COUNT(IF(m.folder='inbox' AND m.read_at IS NULL,1,NULL)) AS unreadMessages,MAX(m.sent_at) AS lastMessageAt
       FROM trade_inbox_bindings b LEFT JOIN trade_inbox_headers m USING(team_id,owner_id,mailbox_key)
       WHERE b.team_id=? AND b.owner_id=? GROUP BY b.team_id,b.owner_id,b.mailbox_key ORDER BY b.email`,scope(res.locals))
-    res.json({accounts})
+    const [states]=await pool.execute(`SELECT mailbox_key,status FROM trade_geeksend_mailboxes
+      WHERE team_id=? AND owner_id=?`,scope(res.locals))
+    const statuses=new Map(states.map(row=>[row.mailbox_key,row.status]))
+    res.json({accounts:accounts.map(box=>({...box,geeksendStatus:statuses.get(box.key) || 'unlinked'}))})
   }))
   router.get('/folders',handle(async (req,res) => {
     const {mailbox: box} = listQuery.parse(req.query)

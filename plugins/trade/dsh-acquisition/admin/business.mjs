@@ -269,9 +269,18 @@ export function businessRoutes(pool, dashboard = () => undefined, sources = {}) 
       if (value) headers[name]=value
     }
     const url=new URL(req.url,'http://local.invalid')
+    const body=path==='ai-engine/acquire' ? Object.fromEntries(
+      ['goal','productKeywords','countries','industry','customerType','excludeKeywords','limit']
+        .filter(key=>Object.hasOwn(req.body || {},key)).map(key=>[key,req.body[key]])) : req.body
     const response=await source.workbench(access.sourceOwner,access.sourceTeam,
-      path,req.method,url.search,req.body,headers,lifetime.signal)
+      path,req.method,url.search,body,headers,lifetime.signal)
     if (!response) throw bad(404,'云端获客数据未绑定')
+    if(response.ok && path==='customers/reply-reviews'){
+      const {replies}=await response.json()
+      res.json({replies:replies.map(({customerId,status,review})=>({customerId,status,
+        review:review && {key:review.key,subject:review.subject,at:review.at}}))})
+      return
+    }
     await writeWorkbenchResponse(response,res,lifetime.signal)
   }))
   router.get('/dashboard',route(async (_req,res)=>{

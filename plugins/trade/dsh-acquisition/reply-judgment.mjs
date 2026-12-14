@@ -70,3 +70,19 @@ export function replyOutcome(verdict,classification,content) {
   if (verdict==='automatic')return {status:'auto_reply',pause:suppress,claim:false,suppress}
   return {status:'reply_pending',pause:true,claim:false,suppress}
 }
+
+/** Reduce private inbox text to a fixed category before asking the company model to draft a response. */
+export function replyIntent(content) {
+  const text=replyExcerpt(content)
+  const categories=[
+    [/\b(?:quote|quotation|pricing|prices?|cost)\b|报价|价格/iu,'报价'],
+    [/\b(?:catalog(?:ue)?|brochure)\b|目录|产品册/iu,'产品目录'],
+    [/\bsamples?\b|样品/iu,'样品'],
+    [/\b(?:meet|meeting|call|schedule)\b|会议|通话/iu,'约谈'],
+    [/\b(?:specs?|specifications?)\b|规格|参数/iu,'产品规格'],
+    [/\b(?:delivery|shipping|lead time)\b|交付|交期|运输/iu,'交付']
+  ]
+  const category=categories.find(([pattern])=>pattern.test(text))?.[1]
+  if(!category)return ''
+  return '意向类别为'+category+'。仅确认收到并询问必要信息，不承诺价格、交期或附件，不推断来信细节。'
+}

@@ -90,11 +90,11 @@ export function marketingDrafts(home) {
       })
     },
     get(id) {return state.drafts[id]},
-    put(enrollment,skill,content,status='draft',{requiresAddressReview=false}={}) {
+    put(enrollment,skill,content,status='draft',{requiresAddressReview=false,automatic=false}={}) {
       const old = state.drafts[enrollment.id]
       const draft = {id:enrollment.id,recipient:enrollment.email,round:(enrollment.touchCount || 0)+1,
         skillName:skill.name,skillRevision:skill.revision,revision:(old?.revision || 0)+1,
-        status,requiresAddressReview,...validateDraft(content)}
+        status,requiresAddressReview,...(automatic && {automatic:true}),...validateDraft(content)}
       commit(next => {next.drafts[draft.id] = draft})
       return draft
     },
@@ -119,7 +119,7 @@ export function marketingDrafts(home) {
       })
     },
     restore(id) {
-      commit(next => {next.drafts[id].status='draft'; delete next.drafts[id].rewriteSkill; next.drafts[id].revision+=1})
+      commit(next => {next.drafts[id].status='draft'; delete next.drafts[id].rewriteSkill; delete next.drafts[id].automatic; next.drafts[id].revision+=1})
     }
   }
 }

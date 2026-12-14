@@ -1,3 +1,5 @@
+import { requestLetterMail } from '../dsh-acquisition/letter-mail.mjs'
+import { desktopSettings } from '../dsh-acquisition/desktop-settings.mjs'
 import { fork, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
@@ -31,8 +33,9 @@ export function localService(home, config, pool) {
       env: {PATH:process.env.PATH, HOME:homedir(), SystemRoot:process.env.SystemRoot,
         ELECTRON_RUN_AS_NODE:process.env.ELECTRON_RUN_AS_NODE, ACQUISITION_HOME:home, ACQUISITION_GATE:key,
         DSH_TRADE_COMPANY_API_ORIGIN:process.env.DSH_TRADE_COMPANY_API_ORIGIN,
-        GEEKSEND_CLIENT_ID:process.env.GEEKSEND_CLIENT_ID || '',
-        GEEKSEND_CLIENT_SECRET:process.env.GEEKSEND_CLIENT_SECRET || ''} })
+        ...(!desktopSettings(join(home,'../..')) && {
+          GEEKSEND_CLIENT_ID:process.env.GEEKSEND_CLIENT_ID || '',
+          GEEKSEND_CLIENT_SECRET:process.env.GEEKSEND_CLIENT_SECRET || ''})} })
     const child = worker
     await new Promise((resolve,reject) => {
       const timer=setTimeout(() => { child.kill(); reject(Error('邮件服务启动超时')) },45000)
@@ -77,5 +80,9 @@ export function localService(home, config, pool) {
     })
     if (!response.ok || !(await response.json()).ok) throw Error('Mail worker did not confirm the reply')
   }
-  return {ready,proxy,json,sendDashboardReply,stop(){ closed=true;worker?.kill() }}
+  async function outbox(request){
+    await ready()
+    return requestLetterMail(worker,request)
+  }
+  return {ready,proxy,json,sendDashboardReply,outbox,stop(){ closed=true;worker?.kill() }}
 }

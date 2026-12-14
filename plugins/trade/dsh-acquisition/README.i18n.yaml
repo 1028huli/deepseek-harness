@@ -6,14 +6,17 @@
   en: fc4cf17e93d7387b
   zh: 581c7cc7189485fa
 /customer-acquisition/local-operation:
-  en: e5760d783adee6f1
-  zh: b7981d402e52e639
+  en: 03ab3c44fe2b12a6
+  zh: 300fba8970541ec0
 /customer-acquisition/customer-follow-up:
-  en: ee0c0f34f5c2d4d2
-  zh: 056df8f7021cb047
+  en: 04593928d21530e0
+  zh: 7cc3a5414642d91b
+/customer-acquisition/customer-follow-up/device-outbox:
+  en: eaf64313a13fe8f4
+  zh: 396c5cf512452ec1
 /customer-acquisition/customer-follow-up/geeksend-email-verification:
-  en: b607d8c19a90e412
-  zh: c2aa765c06814044
+  en: fa853d2126a0dce6
+  zh: f2d891de4dbe1f64
 /customer-acquisition/build:
   en: 0ceb45ac60dc5869
   zh: d9ea5d62baed374c

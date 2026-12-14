@@ -83,10 +83,10 @@ export async function desktopApi(settings, path, options) {
 }
 
 /** Query company stop signals for specified recipients only. */
-export async function desktopMailStops(settings, addresses, signal) {
+export async function desktopMailStops(settings, addresses, signal, beforeSend=false) {
   const session=desktopSession(settings.home)
   if (!session) throw Object.assign(Error('请先登录公司账号，再发信'),{status:401})
-  const {json}=await desktopApi(settings,'desktop-sync/suppressions',{token:session.token,body:{addresses},signal})
+  const {json}=await desktopApi(settings,'desktop-sync/suppressions',{token:session.token,body:{addresses,...(beforeSend && {beforeSend:true})},signal})
   return json.items
 }
 

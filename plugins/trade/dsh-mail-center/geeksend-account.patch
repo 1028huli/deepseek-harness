@@ -1,0 +1,131 @@
+--- a/src/modules/email-return-flow.ts
++++ b/src/modules/email-return-flow.ts
+@@ -355,6 +355,7 @@
+
+ export interface MailCenterAccount {
+   localAvailable?: boolean;
++  geeksendStatus?: string;
+   id: string;
+   label: string;
+   email: string;
+--- a/src/modules/mail-center.ts
++++ b/src/modules/mail-center.ts
+@@ -170,7 +170,12 @@
+   }
+   const cards = mailCenterState.accounts.map((account, index) => {
+     const local = account.localAvailable !== false;
+-    const tone = local ? mcSyncTone(account) : { cls: "", text: "仅云端绑定" };
++    const tone = local ? mcSyncTone(account) : { cls: "", text: "编辑后可在此设备收发" };
++    const verification = account.geeksendStatus || "unlinked";
++    const statusText: Record<string, string> = {
++      ready: "收发验证通过", pending: "创建待核对", failed: "同步失败",
++      smtp_error: "发信验证失败", imap_error: "收信验证失败", unlinked: "待同步"
++    };
+     const active = mailCenterState.activeAccountId === account.id;
+     const error = account.lastSyncStatus === "error" && account.lastSyncError
+       ? `<div class="mc-account-error">${escapeHtml(account.lastSyncError.slice(0, 160))}</div>` : "";
+@@ -197,6 +202,7 @@
+         <span class="${account.unreadMessages ? "is-hot" : ""}"><b>${account.unreadMessages}</b><i>未读</i></span>
+         <span><b>${account.matchedMessages ?? 0}</b><i>已归属</i></span>
+       </div>
++      ${companyMailboxMode ? `<div class="mc-geeksend-state">即刻达 · ${statusText[verification] || "待核对"}</div>` : ""}
+       ${error}
+       <div class="mc-account-foot">
+         <span>${account.syncEnabled ? mcSyncIntervalLabel(account.syncIntervalMinutes) : "已暂停同步"} · ${escapeHtml(tone.text)}</span>
+@@ -1838,8 +1844,10 @@
+   }
+ }
+
++let companyMailboxMode: boolean | undefined;
+ async function loadMailCenterAccounts() {
+-  const result = await api<{ accounts: MailCenterAccount[] }>("/api/mail-center/accounts");
++  const result = await api<{ accounts: MailCenterAccount[]; enterprise?: boolean }>("/api/mail-center/accounts");
++  companyMailboxMode = result.enterprise === true;
+   mailCenterState.accounts = result.accounts || [];
+   // 账号被删掉后筛选条件还留着，会让收件箱永远空着（且界面上找不到原因）
+   if (mailCenterState.activeAccountId
+@@ -3594,6 +3602,10 @@
+ }
+
+ function openMailCenterAccountModal(account?: MailCenterAccount) {
++  if (companyMailboxMode === undefined) {
++    toast("请先刷新邮箱列表，确认账号后再保存", "warn");
++    return;
++  }
+   const editing = Boolean(account && account.localAvailable !== false);
+   const passwordHint = editing ? "留空 = 保留原授权码" : "企业邮箱的客户端授权码 / 应用专用密码";
+   openModal(editing ? "编辑邮箱账号" : "绑定邮箱账号", `
+@@ -3604,7 +3616,7 @@
+       </div>
+       <div class="form-field">
+         <label>邮箱地址</label>
+-        <input id="mcAccountEmail" type="email" value="${escapeHtml(account?.email || "")}" placeholder="sales@yourcompany.com">
++        <input id="mcAccountEmail" type="email" ${companyMailboxMode && account ? "readonly" : ""} value="${escapeHtml(account?.email || "")}" placeholder="sales@yourcompany.com">
+       </div>
+       <div class="form-field">
+         <label>SMTP 授权码</label>
+@@ -3641,7 +3653,9 @@
+         </select>
+       </div>
+       <div class="form-field full">
+-        <div class="mc-form-note">授权码只在本机加密保存，用于 SMTP 发信与 IMAP 收件；不会上传到任何第三方。IMAP 主机留空时会按 SMTP 主机推导（如 smtp.exmail.qq.com → imap.exmail.qq.com）。</div>
++        <div class="mc-form-note">${companyMailboxMode
++          ? "保存会同步到当前账号的即刻达自有邮箱。公司通过 HTTPS 将本次填写的授权码转交即刻达，用于验证收发，不在公司数据库或日志中保存授权码。邮件仍由本机发送。"
++          : "授权码在本机加密保存，用于 SMTP 发信和 IMAP 收件。"}IMAP 主机留空时按 SMTP 主机推导。</div>
+       </div>
+       <div class="form-field full">
+         <div class="mc-probe" id="mcAccountProbe" hidden></div>
+@@ -3757,6 +3771,11 @@
+   if (!email || !email.includes("@")) { toast("请填写有效的邮箱地址", "error"); return; }
+   if (!account && !password) { toast("请填写 SMTP 授权码", "error"); return; }
+   const host = smtpHost || mcGuessSmtpHost(email);
++  if (companyMailboxMode && account && !password && (account.geeksendStatus !== "ready" ||
++      account.smtpHost !== host || account.smtpPort !== smtpPort || (account.imapHost || "") !== imapHost)) {
++    toast("首次同步、验证失败或修改收发设置时，请重新输入邮箱授权码", "warn");
++    return;
++  }
+   const button = qs<HTMLButtonElement>("#mcAccountSave");
+   if (button?.disabled) return;
+   if (button) setButtonPending(button, true, account ? "保存修改" : "绑定并同步", "提交中…");
+@@ -3772,19 +3791,22 @@
+       imapHost
+     };
+     if (password) payload.smtpPassword = password;
++    if (companyMailboxMode) payload.geeksendConsent = true;
++    type SavedMailbox = { mailbox: {id: string}; geeksendStatus?: string; geeksendNotice?: string };
++    let saved: SavedMailbox;
+     let mailboxId = account?.id || "";
+     if (account) {
+-      await api(`/api/sender-mailboxes/${encodeURIComponent(account.id)}`, {
++      saved = await api<SavedMailbox>(`/api/sender-mailboxes/${encodeURIComponent(account.id)}`, {
+         method: "PUT",
+         body: JSON.stringify(payload)
+       });
+     } else {
+       if (!password) throw new Error("请填写 SMTP 授权码");
+-      const created = await api<{ mailbox: { id: string } }>("/api/sender-mailboxes", {
++      saved = await api<SavedMailbox>("/api/sender-mailboxes", {
+         method: "POST",
+         body: JSON.stringify({ ...payload, smtpPassword: password })
+       });
+-      mailboxId = created.mailbox?.id || "";
++      mailboxId = saved.mailbox?.id || "";
+     }
+     if (mailboxId) {
+       await api(`/api/mail-center/accounts/${encodeURIComponent(mailboxId)}/sync`, {
+@@ -3793,7 +3815,14 @@
+       }).catch(() => undefined);
+     }
+     closeModal();
+-    toast(account ? "邮箱已更新" : "邮箱已绑定，开始同步", "success");
++    if (!companyMailboxMode) toast(account ? "邮箱已更新" : "邮箱已绑定，开始同步", "success");
++    else if (saved.geeksendStatus === "ready") toast("邮箱已保存，即刻达收发验证通过", "success");
++    else {
++      const notice = saved.geeksendStatus === "smtp_error" ? "发信验证失败，请检查 SMTP 设置"
++        : saved.geeksendStatus === "imap_error" ? "收信验证失败，请检查 IMAP 设置"
++        : saved.geeksendNotice || "请重新编辑邮箱并填写授权码后保存";
++      toast("邮箱已保存，即刻达尚未就绪。" + notice, "warn");
++    }
+     await loadMailCenterAccounts();
+     renderMailCenterPage();
+     if (!account && mailboxId) {

@@ -14,7 +14,8 @@ function externalId(value) {
   return /^[1-9][0-9]{0,30}$/.test(text) ? text : null
 }
 
-function mailboxSettings(mailbox) {
+/** Map an SMTP and IMAP account to the credential fields accepted by Geeksend. */
+export function mailboxSettings(mailbox) {
   const account={
     smtp_email:mailbox.email,smtp_name:mailbox.fromName || mailbox.label || mailbox.email,
     smtp_username:mailbox.smtpUser,smtp_password:mailbox.smtpPassword,

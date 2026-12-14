@@ -5,7 +5,7 @@ const { tsImport } = require('tsx/esm/api')
 const load = (path) => tsImport('../runtime/backend/src/' + path, import.meta.url)
 export { createPool, express, rateLimit, z } from './http-dependencies.mjs'
 export const { aggregateReplyStats } = await load('development-email-reply-stats.ts')
-export const { journeyStats } = await load('mail-center.ts')
+export const { journeyStats, deriveImapHost } = await load('mail-center.ts')
 export const { verifyPassword, hashPassword } = await load('auth.ts')
 export const { createPlatformOperationsService } = await load('iam/platform-operations-service.ts')
 export const { createIamManagementService } = await load('iam/iam-management-service.ts')

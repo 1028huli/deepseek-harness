@@ -1,4 +1,6 @@
+import { handleLetterMail } from './letter-mail.mjs'
 import { readFileSync } from 'node:fs'
+import { desktopSettings } from './desktop-settings.mjs'
 import { fork, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
@@ -11,7 +13,7 @@ const exec = promisify(execFile)
 const require = createRequire(new URL('./runtime/package.json', import.meta.url))
 const runtime = fileURLToPath(new URL('./runtime/', import.meta.url))
 
-export function localService(home, config, pool) {
+export function localService(home, config, pool, outbox) {
   const key = randomBytes(32).toString('hex')
   let worker, starting, closed = false
   async function start() {
@@ -44,9 +46,11 @@ export function localService(home, config, pool) {
       env: {PATH:process.env.PATH, HOME:homedir(), SystemRoot:process.env.SystemRoot,
         ELECTRON_RUN_AS_NODE:process.env.ELECTRON_RUN_AS_NODE, ACQUISITION_HOME:home, ACQUISITION_GATE:key,
         DSH_TRADE_COMPANY_API_ORIGIN:process.env.DSH_TRADE_COMPANY_API_ORIGIN,
-        GEEKSEND_CLIENT_ID:process.env.GEEKSEND_CLIENT_ID || '',
-        GEEKSEND_CLIENT_SECRET:process.env.GEEKSEND_CLIENT_SECRET || ''} })
+        ...(!desktopSettings(join(home,'../..')) && {
+          GEEKSEND_CLIENT_ID:process.env.GEEKSEND_CLIENT_ID || '',
+          GEEKSEND_CLIENT_SECRET:process.env.GEEKSEND_CLIENT_SECRET || ''})} })
     const child = worker
+    if(outbox)child.once('exit',handleLetterMail(child,outbox))
     await new Promise((resolve,reject) => {
       const timer=setTimeout(() => { child.kill(); reject(Error('获客服务启动超时')) },45000)
       child.once('message', m => { if(m.ready){ clearTimeout(timer); resolve() } })
@@ -77,7 +81,7 @@ export function localService(home, config, pool) {
   async function workbench(path,method,body,headers,signal) {
     return fetch('http://127.0.0.1:'+Number(config.env.PORT)+'/api/'+path,{
       method,redirect:'error',signal,body:method==='GET' ? undefined : JSON.stringify(body ?? {}),
-      headers:{...headers,'x-acquisition-gate':key,'content-type':'application/json'},
+      headers:{...headers,'x-company-workbench':'1','x-acquisition-gate':key,'content-type':'application/json'},
     })
   }
   async function dashboardReplies() {

@@ -80,7 +80,7 @@
 .mk-tz input{width:52px}
 .mk-tz .sep{color:var(--muted)}#settings .workspace>div{padding:20px}#settings .workspace{width:100%;max-width:none}
 #scopes.scope-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 16px}
-#directory>header{justify-content:flex-end}
+#directory>header{justify-content:space-between}
 #scopes button{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:12px;min-height:118px;padding:16px 18px;text-align:left;border-radius:12px;white-space:normal}
 #scopes button[aria-pressed=true]{border-color:var(--accent);background:var(--tint);color:var(--ink)}
 .scope-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:16px}
@@ -304,3 +304,23 @@ tr.public-row td:nth-child(5){white-space:normal;min-width:125px}
   .task-execution-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
   .task-execution-step::after{display:none}
 }
+
+#directory>header,#letters>header{justify-content:space-between;gap:12px}
+#letterActions .actions-head,#letters .actions-head,.letter-form .actions-head{flex-wrap:wrap;gap:8px}
+#letterTabs{display:flex;gap:5px;overflow:auto;padding:12px 14px;border-bottom:1px solid var(--line)}
+#letterTabs button{white-space:nowrap;border-color:transparent;color:var(--muted)}
+#letterTabs [aria-pressed=true]{background:var(--tint);color:var(--accent)}
+#letterNotice{padding-inline:16px;color:var(--muted);line-height:1.8}
+#letterRows td:nth-child(4),#letterRows td:nth-child(5){white-space:normal;overflow-wrap:anywhere;min-width:130px;max-width:340px}
+#letterRows td:nth-child(2){overflow-wrap:anywhere}
+#letters .letter-empty{padding:54px 20px;text-align:center;white-space:normal;color:var(--muted)}
+.letter-form,.letter-form fieldset{display:grid;gap:14px;min-width:0}
+.letter-form fieldset{padding:0;margin:0;border:0}
+.letter-form small{line-height:1.55;overflow-wrap:anywhere}
+.letter-form input[type=checkbox]{margin:0 7px 0 0;vertical-align:middle}
+.letter-form fieldset>label.letter-check{display:block;font-size:14px}
+.letter-form .actions{margin-top:0;justify-content:flex-end}
+.letter-form [role=status]{color:var(--muted);overflow-wrap:anywhere}
+.letter-form input,.letter-form select{min-width:0;max-width:100%}
+#letterEditor{width:min(680px,94vw);max-width:94vw}
+#letterRecipient{font-size:18px;overflow-wrap:anywhere}

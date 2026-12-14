@@ -67,3 +67,18 @@ test('邮箱待审阅草稿仅授权当前地址和轮次，跳过后保留正�
   const ordinaryDraft = drafts.put(entry,skill,content)
   assert.throws(() => drafts.edit([{id:entry.id,revision:ordinaryDraft.revision}],'skip'),{status:409})
 })
+
+test('撤回自动入队的首封后保留原文，人工确认后不再受自动开关影响',t=>{
+  const home=mkdtempSync(join(tmpdir(),'outbox-review-'))
+  t.after(()=>rmSync(home,{recursive:true,force:true}))
+  const drafts=marketingDrafts(home)
+  const entry={id:'contact',email:'contact@example.test'}
+  drafts.put(entry,drafts.getSkill('team','first'),{subject:'Hello',body:'Body'},'queued',{automatic:true})
+  assert.equal(drafts.get(entry.id).automatic,true)
+  drafts.restore(entry.id)
+  assert.equal(drafts.get(entry.id).status,'draft')
+  drafts.edit([{id:entry.id,revision:2}],'queue')
+  const queued=marketingDrafts(home).get(entry.id)
+  assert.equal(queued.automatic,undefined)
+  assert.equal(queued.body,'Body')
+})

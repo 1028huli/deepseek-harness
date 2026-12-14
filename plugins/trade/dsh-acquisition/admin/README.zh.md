@@ -62,10 +62,12 @@ pnpm dsh web --host 127.0.0.1 --port 3080 --no-open
 
 在本机 Web 客户端，点击公司行的「配置模型」会打开 Harness 自带的模型编辑器并预选该公司。「账号设置 → 我的模型」使用同一个编辑器管理当前账号的模型。「火山技能密钥」分别管理 Seedream 生图和 Seedance 生视频的密钥。HTTPS 网关按 [desktop-api-routes.mjs](desktop-api-routes.mjs) 放行密钥状态路径的 `GET`，以及两个技能密钥路径的 `PUT` 和 `DELETE`。
 
-在服务器私有的 `trade-admin/database.json` 中设置 `desktopSync` 为 `true`。通过 HTTPS 开放已有的 `/trade-admin/api/login`、`/trade-admin/api/account`、`/trade-admin/api/logout`，以及 `/trade-admin/api/desktop-sync/` 和 `/trade-admin/desktop-hooks/geeksend/`。客户端复用企业会话，同步数据按登录公司和员工隔离。公司管理员在 `/trade-admin/sync` 获取专属回调地址，并配置本公司 Geeksend 的打开、退订和投诉订阅。请把回调地址当作凭据保管。SMTP、IMAP 和 Geeksend 发件配置留在电脑。企业接口无法核对退订时，Geeksend 发信会等待。重试同步记录不会重发邮件。
+在服务器私有的 `trade-admin/database.json` 中设置 `desktopSync` 为 `true`。通过 HTTPS 开放已有的 `/trade-admin/api/login`、`/trade-admin/api/account`、`/trade-admin/api/logout`，以及 `/trade-admin/api/desktop-sync/` 和 `/trade-admin/desktop-hooks/geeksend/`。客户端复用企业会话，同步数据按登录公司和员工隔离。公司管理员在 `/trade-admin/sync` 获取专属回调地址，并配置本公司 Geeksend 的打开、退订和投诉订阅。请把回调地址当作凭据保管。客户端通过本机 SMTP 发信，无法核对停发记录时暂停投递。重试同步记录不会重发邮件。
 
 在本机企业客户端的 `/` 使用平台账号或公司账号登录。从 DSH 侧栏打开「管理后台」查看公司或员工，浏览器地址保持在首页。旧管理页书签会返回 `/`。平台账号可管理云端公司和员工，本机的会话和业务工具由绑定此安装目录的公司账号使用。在 HTTPS 网关放行 [desktop-api-routes.mjs](desktop-api-routes.mjs) 声明的管理路由，并为公司业务看板放行 `GET /trade-admin/api/business/dashboard`。公司服务器沿用原有的角色权限检查。此接口范围不包含知识库。
 
-在 HTTPS 代理开放 `/trade-admin/api/desktop-sync/inbox/` 下的收件接口：`GET` 用于 `bindings`、`folders`、`messages` 和 `messages/:id`，`POST` 用于 `import` 和 `messages/:id/read`。每次 `import` 请求最多接收 256 KiB 的邮箱绑定和收件头。服务端按登录的公司和员工保存数据。
+在 HTTPS 代理开放 `/trade-admin/api/desktop-sync/inbox/` 下的收件接口。GET 支持 `bindings`、`folders`、`messages` 和 `messages/:id`，POST 支持 `import`、`messages/:id/read` 和 `geeksend`。每次 `import` 最多接收 256 KiB 的邮箱绑定和收件头。服务端按登录公司和员工保存数据。
+
+即刻达专用接口要求邮件读写权限并复用公司获客服务的 Geeksend 凭据。公司和员工由会话确定，邮箱编号由服务端查询或创建。启动时自动建立 `trade_geeksend_mailboxes` 映射表。禁止在代理、监控或应用日志中记录请求体。授权码只在用户保存时经 HTTPS 转交即刻达，普通同步不携带授权码。
 
 侧栏的公司管理、客户管理和自动化获客使用 HTTPS 接口 `/trade-admin/api/business/workbench/`。在网关放行 GET、POST、PUT、PATCH 和 DELETE 请求。源数据访问沿用现有看板绑定，并检查操作要求的公司角色权限。登录账号必须匹配绑定的公司与员工名单。Excel 导入的 JSON 请求上限为 12 MiB。发信在客户端完成。

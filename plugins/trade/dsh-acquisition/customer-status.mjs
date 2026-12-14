@@ -1,6 +1,20 @@
 export const mailLabels={collected:'待发信',sent:'已发信',replied:'已回复',reply_pending:'回复待确认',auto_reply:'自动回复'}
 export const deliveryLabels={sent:'已发信',failed:'发送失败',bounced:'退信',read:'已读'}
 
+/** @satisfies {Record<'zh'|'en', {saved:string, stageSaved:string, unconfirmed:string}>} */
+export const followupMessages={
+  zh:{
+    saved:'跟进记录已保存',
+    stageSaved:'跟进状态已保存，请核对跟进内容。',
+    unconfirmed:'无法确认保存结果，请刷新后核对跟进记录',
+  },
+  en:{
+    saved:'Follow-up saved',
+    stageSaved:'Stage saved. Check the follow-up note. ',
+    unconfirmed:'Could not confirm the save. Refresh to check the follow-up history.',
+  },
+}
+
 /** Report a confirmed delivery or engagement state for one message. */
 export function mailDeliveryStatus(dispatchStatus,{bounced=false,opened=false}={}){
   if(bounced)return 'bounced'

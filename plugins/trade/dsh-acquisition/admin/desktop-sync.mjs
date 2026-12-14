@@ -189,7 +189,11 @@ export function desktopSyncRoutes(pool, key, history) {
     res.locals.desktopPermissions = snapshot
     next()
   }))
-  router.use('/inbox',companyInboxRoutes(pool))
+  router.use('/inbox',companyInboxRoutes(pool,actor=>{
+    const binding=history?.binding
+    if(binding && binding.tenantId!==actor.teamId)return null
+    return history?.source?.()?.mailboxProvider?.(binding?.sourceTeam || actor.teamId)
+  }))
   router.use('/statistics',mailStatisticsRoutes(pool,history))
   router.get('/session',handle(async (_req,res) => {
     const { id,teamId,name,role }=res.locals.actor
@@ -202,6 +206,8 @@ export function desktopSyncRoutes(pool, key, history) {
     res.json({ opens:await syncRecords(pool,res.locals.actor,data) })
   }))
   router.post('/suppressions',handle(async (req,res) => {
+    if(req.body?.beforeSend && !capability(res.locals.desktopPermissions,'communication.send'))
+      throw bad(403,'当前角色无权发信')
     const addresses=z.array(email).max(200).parse(req.body?.addresses)
     const [items]=addresses.length ? await pool.execute(`SELECT recipient,reason,recorded_at AS recordedAt
       FROM trade_desktop_suppressions WHERE team_id=? AND recipient IN (${addresses.map(()=>'?').join(',')})`,

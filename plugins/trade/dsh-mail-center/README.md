@@ -6,7 +6,11 @@ The Web sidebar plugin mounts the inbox, composer, sending tasks, delivery recor
 
 Company Web reads delivery reports, response trends, campaign progress, mailbox risk, correspondence and Sent folder counts through the company API. Reports use the signed-in account. Team reports require tenant-wide communication access. Shared dashboard history requires an explicit binding and tenant-wide customer and communication access. Delivery totals count confirmed sends. The Sent folder counts synchronized mailbox copies, which can differ.
 
-The client synchronizes headers, delivery status, open and click counts and task progress. Message bodies, attachments, drafts, mailbox credentials and AI conversations stay local. Other devices can view synchronized statistics. Sending and task controls stay on the originating device. Check the last synchronization result at `/trade-admin/sync`. Standalone installations use local statistics.
+When you save a mailbox in Company Web, Mail center creates or updates your [Geeksend mailbox](https://www.geeksend.com/api/#mailbox_create) and checks SMTP and IMAP. One employee can have multiple addresses, each mapped to a distinct provider ID. The Geeksend dialog shows verification status and recent synchronized deliveries. SMTP delivery runs on this device.
+
+Mail center explains credential use before saving. A dedicated company HTTPS endpoint forwards only the app password entered during that save to Geeksend. The company service excludes it from databases and logs. Routine sync covers binding settings, headers, delivery status, open and click counts and task progress. Bodies, attachments, drafts and AI conversations stay local. Enter the app password again on a new device.
+
+For an existing mailbox, edit the account and enter the app password to start synchronization. If verification fails, correct the settings and save again. For an uncertain creation result the service queries the existing record to prevent duplicates. Ask the administrator to resolve conflicting ownership. Check sync status at `/trade-admin/sync`. Standalone installations retain local statistics and manual binding.
 
 Allow HTTPS GET requests under `/trade-admin/api/desktop-sync/statistics/` for `reply-stats`, `logs`, `detail`, `overview`, `profile`, `plan`, `batch`, `contacts` and `journey`. These routes use company sessions and the existing delivery and mailbox synchronization APIs.
 

@@ -1,3 +1,4 @@
+import { forwardCompanyWorkbench } from '../dsh-acquisition/company-workbench.mjs'
 import { companyMailboxApi } from './company-inbox.mjs'
 import { localService } from './service.mjs'
 import { readFileSync, createReadStream, statSync } from 'node:fs'
@@ -37,6 +38,10 @@ export function apply(ctx) {
       if (requestedOwner!==owner || requestedTeam!==team) return []
       return readWritingReplies(pool,owner,team,mailboxId,addresses,repliedAt)
     },
+    async outbox(requestedOwner,requestedTeam,request) {
+      if (!desktop || requestedOwner!==owner || requestedTeam!==team) throw error(403,'邮箱无访问权限')
+      return service.outbox(request)
+    },
     sendReply(requestedOwner,requestedTeam,payload) {
       if (requestedOwner!==owner || requestedTeam!==team) throw error(403,'邮箱无访问权限')
       return service.sendDashboardReply(payload)
@@ -61,6 +66,9 @@ export function apply(ctx) {
         const target=path.slice(prefix.length)
         if(api.test(target)) {
           if (!['GET','HEAD'].includes(req.method) && req.headers['x-acquisition-edit']!=='1') throw error(403,'请求无效')
+          if(desktop && await forwardCompanyWorkbench(desktop,req.method,target.slice(5),url.search,req,res))return
+          if(desktop && /^\/api\/(?:customers|leads|ai-engine|tools\/website-opportunities)(?:\/|$)/.test(target))
+            throw error(404,'此操作未开放，请使用公司客户管理')
           if (companyInbox && await companyInbox(req,res,url,target)) return
           await service.proxy(req,res,target+url.search);return
         }
@@ -75,7 +83,7 @@ export function apply(ctx) {
       } catch (e) {
         if (res.headersSent) return res.destroy()
         if (!e.status) ctx.logger.warn('Acquisition database request failed: '+(e.code || e.name))
-        res.writeHead(e.status || 503,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify({message:e.status?e.message:'无法读取邮件数据库，请检查本机 MySQL 后重试'}))
+        res.writeHead(e.status || 503,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify({message:e.status?e.message:desktop?'公司服务或本机工作台暂不可用，请检查连接后重试':'无法读取邮件数据库，请检查本机 MySQL 后重试'}))
       }
     }
   }))

@@ -2,6 +2,7 @@
  * 发件助手：邮箱提取、目标解析、上班时间、回复检测、千人千面生成、发件人上下文。
  * 供「发件任务」（自动化营销）复用；与具体业务无关的纯发件能力。
  */
+import { runCodexSummary } from "../cli-ai.js";
 import { getStore } from "../store.js";
 import { EngineUnavailableError, chooseEngineRunner, enqueueEngineCliTask, waitForEngineCliTask } from "../ai-engine-service.js";
 import { engineCliProfile, readTeamAiEngineSettings } from "../ai-engine-settings.js";
@@ -157,9 +158,8 @@ export async function marketingCodeBuddy(owner: SessionUser) {
   return {settings,choice};
 }
 
-/** 用任务负责人的 CodeBuddy Runner 生成一封首封邮件或跟进邮件。 */
-export async function personalizeEmail(candidate: { company: string; contact: string }, email: string, owner: SessionUser, senderContext: string, holiday = "", followUp = ""): Promise<{ subject: string; body: string }> {
-  const {settings,choice} = await marketingCodeBuddy(owner);
+/** 企业版使用公司模型，回信上下文只包含本机提取的意向类别。 */
+export async function personalizeEmail(candidate: { company: string; contact: string }, email: string, owner: SessionUser, senderContext: string, holiday = "", followUp = "", writer: "codex" | "workbuddy" | ((prompt:string)=>Promise<string>) = "workbuddy"): Promise<{ subject: string; body: string }> {
   const holidayHint = holiday
     ? `\n\n节日专题：${holiday}。这是一封节日祝福营销邮件，请在主题和正文中自然体现节日氛围，同时保留开发信的核心诉求（产品/合作、联系方式）。`
     : "";
@@ -171,6 +171,12 @@ export async function personalizeEmail(candidate: { company: string; contact: st
     "Recipient facts: " + JSON.stringify({ company: candidate.company, contact: candidate.contact, email }),
     senderContext + holidayHint + followUp
   ].join("\n\n");
+  if (typeof writer==="function")return parseEmail(await writer(writingPrompt));
+  if (writer==="codex") {
+    const result=await runCodexSummary(writingPrompt,{textOnly:true,timeoutMs:120_000});
+    return parseEmail(result.text);
+  }
+  const {settings,choice} = await marketingCodeBuddy(owner);
   const task = await enqueueEngineCliTask(
     owner,
     choice,
@@ -183,20 +189,24 @@ export async function personalizeEmail(candidate: { company: string; contact: st
   if (!snapshot || snapshot.status !== "succeeded") {
     throw new Error(snapshot?.errorMessage || `本机 Runner 写信任务未完成（${snapshot?.status || "状态不可用"}）`);
   }
+  return parseEmail(snapshot.resultText);
+}
+
+function parseEmail(text:string) {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(snapshot.resultText);
+    parsed = JSON.parse(text);
   } catch {
-    throw new Error("本机 Runner 已完成，但返回内容不是有效的邮件 JSON；请检查 Runner 执行记录后重试");
+    throw new Error("写信模型未返回有效的邮件 JSON，请重试");
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).length !== 2) {
-    throw new Error("本机 Runner 必须返回只包含 subject 和 body 的邮件 JSON");
+    throw new Error("写信模型必须返回只包含 subject 和 body 的邮件 JSON");
   }
   const fields = parsed as Record<string, unknown>;
   const subject = typeof fields.subject === "string" ? fields.subject.trim() : "";
   const body = typeof fields.body === "string" ? fields.body.trim() : "";
   if (!subject || /[\r\n]/u.test(subject) || !body) {
-    throw new Error("本机 Runner 返回的邮件必须包含单行主题和正文");
+    throw new Error("写信模型返回的邮件必须包含单行主题和正文");
   }
   return { subject: subject.slice(0, 160), body: body.slice(0, 12_000) };
 }

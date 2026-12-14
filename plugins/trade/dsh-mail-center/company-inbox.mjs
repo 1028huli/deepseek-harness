@@ -1,5 +1,6 @@
 import { desktopApi, desktopSession } from '../dsh-acquisition/desktop-settings.mjs'
 
+import { companyMailRoute } from '../dsh-acquisition/company-mail.mjs'
 import { companyMailStatistics } from './company-statistics.mjs'
 
 const boxKey = "SHA2(LOWER(TRIM(b.email)),256)"
@@ -105,7 +106,21 @@ async function readBody(req) {
   catch (error) { throw fail(400,'邮箱设置格式错误') }
 }
 
-/** Route cloud index operations while keeping message bodies and mailbox credentials on this machine. */
+/** Relay only the newly entered credential, never a credential read from storage. */
+async function syncGeeksend(settings,session,box,payload){
+  if(!session || desktopSession(settings.home)?.token!==session.token)
+    throw fail(401,'公司登录已变化，请重新保存邮箱')
+  const {json}=await desktopApi(settings,'desktop-sync/inbox/geeksend',{
+    token:session.token,timeoutMs:90_000,
+    body:{key:box.key,smtpHost:payload.smtpHost,smtpPort:payload.smtpPort,smtpSecure:payload.smtpSecure,
+      imapHost:payload.imapHost || '',password:payload.smtpPassword || undefined},
+  })
+  if(desktopSession(settings.home)?.token!==session.token)throw fail(401,'公司登录已变化')
+  if(!['ready','smtp_error','imap_error'].includes(json.status))throw fail(502,'即刻达未确认邮箱状态')
+  return json.status
+}
+
+/** Keep routine inbox synchronization and the interactive mailbox save separate. */
 export function companyMailboxApi(settings,pool,config,service) {
   async function accounts(local) {
     const data=await inbox(settings,'bindings')
@@ -120,6 +135,11 @@ export function companyMailboxApi(settings,pool,config,service) {
   const statistics=companyMailStatistics(settings,service,send,async id=>
     isCloud(id)?id.slice(cloudPrefix.length):(await findLocalMessage(pool,config,id))?.key)
   return async function route(req,res,url,path) {
+    const provider='/api/mail-center/geeksend'
+    if(path===provider || path.startsWith(provider+'/')){
+      const data=await companyMailRoute(settings,req.method,path.slice(provider.length))
+      return send(res,data)
+    }
     if (await statistics(req,res,url,path)) return true
     const {method}=req
     if (method==='GET' && path==='/api/mail-center/accounts') {
@@ -128,21 +148,46 @@ export function companyMailboxApi(settings,pool,config,service) {
       const linked=await uploadBindings(settings,pool,config)
       const byId=new Map(local.data.accounts.map(row=>[row.id,row]))
       const shared=await accounts(linked)
-      return send(res,{...local.data,accounts:shared.map(row=>({...byId.get(row.id),...row}))})
+      return send(res,{...local.data,enterprise:true,accounts:shared.map(row=>({...byId.get(row.id),...row}))})
     }
     const binding = path.match(/^\/api\/sender-mailboxes(?:\/([A-Za-z0-9_.:@-]{1,80}))?$/)
     const settingsPath=path.match(/^\/api\/mail-center\/accounts\/([A-Za-z0-9_.:@-]{1,80})\/sync$/)
     if ((binding && ['POST','PUT'].includes(method)) || (settingsPath && method==='PATCH')) {
       const id=binding?.[1] || settingsPath?.[1]
       if (isCloud(id)) throw fail(409,noAccount)
-      const payload=await readBody(req)
+      const session=desktopSession(settings.home)
+      if(!session)throw fail(401,'请重新登录公司账号')
+      const {geeksendConsent,...payload}=await readBody(req)
+      if(binding && method==='PUT'){
+        const [existing]=await bindings(pool,config,id)
+        if(!existing || existing.email.trim().toLowerCase()!==payload.email?.trim().toLowerCase())
+          throw fail(409,'更换邮箱地址请新增邮箱，原邮箱保留原有记录')
+      }
       const known=method==='POST' && typeof payload?.email==='string'
         ? (await bindings(pool,config)).find(row=>row.email.toLowerCase()===payload.email.trim().toLowerCase()) : undefined
       const local=known
         ? await service.json('PUT',path+'/'+encodeURIComponent(known.id),payload)
         : await service.json(method,path,payload)
       const changed=id || local.data.mailbox?.id || known?.id
-      if (local.status>=200 && local.status<300 && changed) await uploadBindings(settings,pool,config,changed)
+      if (local.status>=200 && local.status<300 && changed) {
+        if(desktopSession(settings.home)?.token!==session.token)throw fail(401,'邮箱已保存，登录已变化，请重新登录后核对')
+        const [box]=await uploadBindings(settings,pool,config,changed)
+        if(binding && geeksendConsent===true && box){
+          try{
+            local.data.geeksendStatus=await syncGeeksend(settings,session,box,payload)
+          }catch(error){
+            local.data.geeksendStatus='failed'
+            local.data.geeksendNotice=({
+              401:'请重新登录公司账号后保存',
+              403:'当前账号没有发件邮箱同步权限',
+              404:'请管理员更新公司服务并开放即刻达邮箱接口',
+              409:'请核对邮箱归属和绑定状态，首次同步需要输入授权码',
+              422:'请检查收发服务器和邮箱授权码后重新保存',
+              503:'请联系公司管理员检查即刻达配置',
+            })[error.status] || '即刻达未确认结果，请稍后编辑邮箱并重新保存'
+          }
+        }
+      }
       return send(res,local.data,local.status)
     }
     if (method==='GET' && ['/api/mail-center/messages','/api/mail-center/folders'].includes(path)) {
