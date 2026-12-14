@@ -12,7 +12,6 @@ for(const [patch,marker] of [
   ['dashboard-navigation.patch','export async function locateMailCenterMessage('],
   ['company-inbox.patch','function bindMailCenterMarkUnread('],
   ['geeksend-account.patch','let companyMailboxMode'],
-  ['website-inquiry.patch','MC_INQUIRY_DRAFT_PREFIX'],
   ['company-personalize.patch','function mcPersonalizeContent('],
 ]){
   if(!readFileSync(compose,'utf8').includes(marker)){

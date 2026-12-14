@@ -20,6 +20,11 @@ def materialize_runtime(plugin, archive, archive_digest):
     digest = hashlib.sha256(archive_digest)
     for patch in patches:
         digest.update(hashlib.sha256(patch.read_bytes()).digest())
+    # Mail's frontend build patches the extracted sources in place. Re-extract
+    # when a patch disappears so upgrades match clean installations.
+    if plugin.name == 'dsh-mail-center':
+        for patch in sorted(plugin.glob('*.patch')):
+            digest.update(hashlib.sha256(patch.read_bytes()).digest())
     version = digest.hexdigest()
     if marker.is_file() and marker.read_text() == version:
         return runtime

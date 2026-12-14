@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
               if (lifetime.signal.aborted) return
               dispose = mountOperations(element, {
                 enterprise: Boolean(role && role !== 'super_admin'),
-                open(panel) { ctx.layout.selectPanel(panel === 'business' ? 'local-trade-dashboard' : 'local-trade-knowledge') },
+                open() { ctx.layout.selectPanel('local-trade-dashboard') },
               })
             }
             void load().catch(() => {

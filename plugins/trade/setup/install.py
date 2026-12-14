@@ -145,7 +145,9 @@ def install_company_plugins(plugin_paths):
     active = manifest.get('dsh', {}).get('profile', {}).get('bundles', [])
     profile = HOME / 'profiles' / 'web'
     pending = []
-    remove = ['dsh-trade-desktop'] if 'dsh-trade-desktop' in dependencies else []
+    # Profiles can still link to a retired plugin after its checkout directory is gone.
+    retired = ('dsh-trade-desktop', 'dsh-seo-geo', 'dsh-procurement-erp')
+    remove = [name for name in retired if name in dependencies]
     for relative in plugin_paths:
         plugin = ROOT / relative
         name = json.loads((plugin / 'package.json').read_text(encoding='utf-8'))['name']

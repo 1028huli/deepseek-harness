@@ -3,7 +3,6 @@ window.__ModuleLoader__.load({
   factory(require) {
     const {createElement:h, useEffect, useRef, useState} = require('react')
     const key = 'local-trade-dashboard'
-    const knowledgeKey = 'local-trade-knowledge'
     const zh = {language:'zh-CN', title:'业务看板', loading:'正在读取业务数据…', error:'暂时无法读取业务看板。'}
     const en = {language:'en', title:'Business dashboard', loading:'Loading business data…', error:'Could not load the dashboard.'}
     function Icon({active,size}) {
@@ -16,7 +15,6 @@ window.__ModuleLoader__.load({
       inject:['locale','slots','layout'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(key,{zh,en}))
-        ctx.effect(() => ctx.locale.register(knowledgeKey,{zh:{title:'知识库',unavailable:'当前工作台未启用知识库。'},en:{title:'Knowledge base',unavailable:'Knowledge base is unavailable in this workspace.'}}))
         const t = ctx.locale.bind(key)
         async function openTarget(target, signal) {
           if (target.type === 'customers') {
@@ -96,35 +94,6 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({
           name:'sidebar.panellist',id:key,order:51,locale:key,label:()=>t('title')
         },Icon))
-        function KnowledgeIcon({active,size}) {
-          return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',
-            strokeWidth:active ? 1.9 : 1.6,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
-          h('path',{d:'M12 5.5c-2-1.6-4.6-2-8-1v14c3.4-1 6-.6 8 1 2-1.6 4.6-2 8-1v-14c-3.4-1-6-.6-8 1Zm0 0v14'}))
-        }
-        function KnowledgePanel({t}) {
-          const ref = useRef(null)
-          useEffect(()=>{
-            const holder=ref.current
-            let stopped=false,dispose,unsubscribe
-            void Promise.all([import('/trade-admin/knowledge.js'),import('/trade-admin/account-client.js')])
-              .then(async ([{mountKnowledge},{requestTradeAccount,subscribeTradeAccount}])=>{
-                const account=await requestTradeAccount('account')
-                if(stopped)return
-                if(account.apiClient){
-                  holder.textContent=t('unavailable')
-                  return
-                }
-                const mount=()=>{dispose?.();dispose=mountKnowledge(holder)}
-                mount()
-                unsubscribe=subscribeTradeAccount(mount)
-              }).catch(()=>{if(!stopped)holder.textContent='暂时无法打开知识库'})
-            return ()=>{stopped=true;unsubscribe?.();dispose?.()}
-          },[])
-          return h('div',{ref,style:{display:'flex',flex:'1',height:'100%',minHeight:0,minWidth:0,width:'100%'}})
-        }
-        ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:knowledgeKey,locale:knowledgeKey},KnowledgePanel))
-        ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id:knowledgeKey,order:52,
-          locale:knowledgeKey,label:()=>ctx.locale.bind(knowledgeKey)('title')},KnowledgeIcon))
       }
     }
   }

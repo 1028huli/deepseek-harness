@@ -1,6 +1,5 @@
 import { publishTradeAccount, subscribeTradeAccount } from './account-client.js'
 import { displaySignIn, setSigningIn, showPassword, signInError } from './sign-in-page.js'
-import { mountKnowledge } from './knowledge.js'
 
 const query = new URLSearchParams(window.location.search)
 const entry = query.get('section')
@@ -672,6 +671,7 @@ async function renderDashboard(url, version) {
     }
   },{
     companyMail:true,
+    withKnowledge:true,
     initialMail,
     askAssistant:askCompanyAssistant,
     readSummary: async signal=>(await api('business/dashboard','GET',undefined,undefined,signal)).daily
@@ -810,7 +810,7 @@ async function reload() {
   el('rows').classList.toggle('company-list', embeddedManagement && Boolean(data.tenants))
   const inDashboard = area === 'dashboard' && Boolean(data.dashboard)
   const inOperations = area === 'operations' && Boolean(data.operations)
-  const inKnowledge = area === 'knowledge' && Boolean(data.workspaceName)
+  const inKnowledge = !data.apiClient && area === 'knowledge' && Boolean(data.workspaceName)
   const inPanel = inDashboard || inKnowledge || inOperations
   el('trade-dashboard').closest('main').classList.toggle('operations-workspace', inOperations)
   el('title').parentElement.hidden = inPanel
@@ -818,6 +818,8 @@ async function reload() {
   el('rows').hidden = inPanel
   el('trade-dashboard').hidden = !inPanel
   if (inKnowledge) {
+    const { mountKnowledge } = await import('./knowledge.js')
+    if (version !== renderVersion) return
     disposeDashboard = mountKnowledge(el('trade-dashboard'))
     return
   }
@@ -827,6 +829,7 @@ async function reload() {
     if (version !== renderVersion) return
     disposeDashboard = mountOperations(el('trade-dashboard'), {
       enterprise: true,
+      withKnowledge: !data.apiClient,
       open: (panel) => {
         if (panel === 'business' && !data.dashboard) throw new Error('业务看板未启用')
         area = panel === 'business' ? 'dashboard' : 'knowledge'

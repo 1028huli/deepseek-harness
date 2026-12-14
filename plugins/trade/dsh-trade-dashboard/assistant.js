@@ -2,25 +2,25 @@ const logoPath = '/local-trade-dashboard/tiancheng-logo.png'
 const copy = {
   'zh-CN':{
     title:'外贸 AI 助手',reset:'新对话',close:'收起助手',send:'发送',
-    intro:'今天想一起处理什么？',help:'查业务数据、查找知识库资料，或起草跟进邮件。',
+    intro:'今天想一起处理什么？',help:'查业务数据，或起草跟进邮件。',
     label:'输入问题',placeholder:'比如，今天有几个新客户？',waiting:'助手正在处理…',
     error:'助手服务暂时不可用，请稍后重试。',limit:'提问次数较多，请稍后再试。',open:'打开邮件',
     signIn:'登录已失效，请重新登录后继续对话。',timeout:'响应超时，请稍后重试。',
     modes:{chat:'对话模式',write:'读写模式'},mode:'助手模式',model:'模型',sources:'引用资料',
     draft:'存为个人资料',labelDraft:'资料标题',save:'保存',cancel:'取消',saved:'已保存到知识库',
     emailDraft:'邮件草稿',subject:'主题',copy:'复制草稿',copied:'已复制',copyError:'复制失败，可直接选中草稿文字复制。',
-    prompts:['今天有几个新客户？','哪些邮件待回复？','帮我起草一封英文询价回复','从知识库查找报价审批流程'],
+    prompts:['今天有几个新客户？','哪些邮件待回复？','帮我起草一封英文询价回复'],knowledgePrompt:'从知识库查找报价审批流程',
   },
   en:{
     title:'Trade AI Assistant',reset:'New chat',close:'Close assistant',send:'Send',
-    intro:'What are you working on today?',help:'Look up business data and documents, or draft a follow-up email.',
+    intro:'What are you working on today?',help:'Look up business data or draft a follow-up email.',
     label:'Ask a question',placeholder:'How many new customers do we have today?',waiting:'Working on your request…',
     error:'The assistant is temporarily unavailable. Please try again.',limit:'Too many questions. Try again in a moment.',open:'Open email',
     signIn:'Your session has expired. Sign in again to continue.',timeout:'The request timed out. Please try again.',
     modes:{chat:'Conversation',write:'Read and write'},mode:'Assistant mode',model:'Model',sources:'Sources',
     draft:'Save to personal library',labelDraft:'Document title',save:'Save',cancel:'Cancel',saved:'Saved to the knowledge base',
     emailDraft:'Email draft',subject:'Subject',copy:'Copy draft',copied:'Copied',copyError:'Could not copy the draft. Select its text to copy.',
-    prompts:['How many new customers today?','Which inquiries are pending?','Draft an English reply to a quote request','Find the quote approval process in the knowledge base'],
+    prompts:['How many new customers today?','Which inquiries are pending?','Draft an English reply to a quote request'],knowledgePrompt:'Find the quote approval process in the knowledge base',
   },
 }
 
@@ -38,7 +38,7 @@ export const askOwnerAssistant = (input,signal) => fetchAnswer('/local-acquisiti
 export const askCompanyAssistant = (input,signal) => fetchAnswer('/trade-admin/api/business/dashboard/assistant','x-trade-request',input,signal)
 
 /** Mounts a keyboard-accessible side panel with in-memory conversation state. */
-export function mountAssistant(root,{language,ask,navigate,lifetime,element,button}) {
+export function mountAssistant(root,{withKnowledge,language,ask,navigate,lifetime,element,button}) {
   const t = copy[language] || copy['zh-CN']
   function mark(className) {
     const image = element('img',null,className)
@@ -74,7 +74,7 @@ export function mountAssistant(root,{language,ask,navigate,lifetime,element,butt
   const welcome = element('div',null,'assistant-welcome')
   welcome.append(mark('assistant-welcome-logo'),element('h3',t.intro),element('p',t.help))
   const prompts = element('div',null,'assistant-prompts')
-  for (const prompt of t.prompts) prompts.append(button(prompt,'assistant-prompt',()=>void submit(prompt)))
+  for (const prompt of withKnowledge ? [...t.prompts,t.knowledgePrompt] : t.prompts) prompts.append(button(prompt,'assistant-prompt',()=>void submit(prompt)))
   welcome.append(prompts)
   const messages = element('div',null,'assistant-messages')
   messages.setAttribute('role','log')
@@ -175,7 +175,7 @@ export function mountAssistant(root,{language,ask,navigate,lifetime,element,butt
       turn.append(element('small',`${result.source} · ${at}`,'assistant-source'))
     }
     if (result.skill) turn.append(element('small',`Skill · ${result.skill}`,'assistant-source'))
-    if (result.sources?.length) {
+    if (withKnowledge && result.sources?.length) {
       const references=element('ul',null,'assistant-references')
       for (const source of result.sources) {
         const item=element('li')
@@ -190,7 +190,7 @@ export function mountAssistant(root,{language,ask,navigate,lifetime,element,butt
       }
       turn.append(element('small',t.sources,'assistant-source'),references)
     }
-    if (canSave && result.canSave) {
+    if (withKnowledge && canSave && result.canSave) {
       const start=button(t.draft,'assistant-link',()=>{
         const saveForm=element('form',null,'assistant-save')
         const title=element('input')

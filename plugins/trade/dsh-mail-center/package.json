@@ -21,7 +21,6 @@
     "statistics-outreach.patch",
     "company-inbox.patch",
     "geeksend-account.patch",
-    "website-inquiry.patch",
     "service.mjs",
     "geeksend-routes.mjs",
     "geeksend-ui.js",

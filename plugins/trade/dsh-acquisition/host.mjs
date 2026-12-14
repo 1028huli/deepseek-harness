@@ -120,16 +120,6 @@ export function apply(ctx, options={}) {
       if (sourceOwner===owner && sourceTeam===team && config.assistantRunnerId) return service.assistantChat(messages,signal)
     },
   }))
-  ctx.effect(() => ctx.provide('tradeWebsiteCustomers', {
-    async isVisible(id) {
-      await service.ready()
-      const [rows] = await pool.execute(
-        "SELECT id FROM customers WHERE id=? AND team_id=? AND (owner_id=? OR pool_status='public') LIMIT 1",
-        [id, team, owner],
-      )
-      return rows.length > 0
-    },
-  }))
   function operationsProgress(month, allow) {
     return readOperationsProgress(pool, { owner, team, month, allow,
       onError: (key, failure) => ctx.logger.warn('Operations source ' + key + ' unavailable: ' + (failure.code || failure.name)),
@@ -211,7 +201,6 @@ export function apply(ctx, options={}) {
           if (!input) throw error(400,'请输入 1 到 2000 字的问题')
           const lifetime=new AbortController()
           res.once('close',()=>lifetime.abort())
-          const knowledge=ctx.get('tradeKnowledge')
           const result = await respondTradeAssistant(input,{
             readSummary:desktop ? async()=> (await companyRead(desktop,'business/dashboard')).daily : readDailyDashboard,readSkill,
             findCustomer:desktop ? async query=>{
@@ -219,7 +208,6 @@ export function apply(ctx, options={}) {
               return matchWritingCustomer(rows,query)
             } : findCustomer,
             complete:!desktop && config.assistantRunnerId && (messages=>service.assistantChat(messages,lifetime.signal).catch(()=>undefined)),
-            searchKnowledge:knowledge && (query=>knowledge.search({kind:'native',owner,team},query,{limit:4,signal:lifetime.signal})),
           })
           if (lifetime.signal.aborted) return
           res.setHeader('Content-Type','application/json; charset=utf-8')

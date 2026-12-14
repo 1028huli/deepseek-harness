@@ -94,7 +94,7 @@ test('native plugin places its sidebar entry immediately after Business Dashboar
     })
   }
   entries.sort((a, b) => a.order - b.order)
-  assert.deepEqual(entries.map((slot) => slot.label()), ['业务看板', '经营看板', '知识库'])
+  assert.deepEqual(entries.map((slot) => slot.label()), ['业务看板', '经营看板'])
 })
 
 test('enterprise dashboard renders scoped data and updates the selected month', async (t) => {
@@ -129,9 +129,6 @@ test('enterprise dashboard renders scoped data and updates the selected month', 
         { date: '2026-12-10', count: 0 }, { date: '2026-12-11', count: 6 },
       ] } })
     }
-    if (path === '/trade-admin/api/knowledge') {
-      return Response.json({ rows: [{ title: '客户入驻 SOP', updatedAt: '2026-12-10' }], more: false })
-    }
     assert.fail('Unexpected request ' + path)
   })
   const opened = t.mock.fn()
@@ -140,14 +137,15 @@ test('enterprise dashboard renders scoped data and updates the selected month', 
   await setImmediate()
   const root = host.shadowRoot
   assert.deepEqual([...root.querySelectorAll('h2')].map(({ textContent }) => textContent),
-    ['季度目标', '对账月结', '采购供应', '合同初审', '流程手册', '经营周报', '知识库'])
-  assert.match(root.querySelector('.process').textContent, /客户入驻 SOP/)
+    ['季度目标', '对账月结', '采购供应', '合同初审', '经营周报'])
+  assert.equal(requested.includes('/trade-admin/api/knowledge'), false)
+  assert.doesNotMatch(root.textContent, /知识库|可见知识资料/)
   assert.match(root.querySelector('.weekly').textContent, /已发 6 封/)
   root.querySelector('.weekly .chart-mark').click()
   assert.match(root.querySelector('.chart-detail').textContent, /已发 0 封/)
-  root.querySelector('.knowledge button').click()
+  root.querySelector('.weekly .card-heading button').click()
   await setImmediate()
-  assert.deepEqual(opened.mock.calls[0].arguments, ['knowledge'])
+  assert.deepEqual(opened.mock.calls[0].arguments, ['business'])
   const month = root.querySelector('input[type=month]')
   month.value = '2026-12'
   month.dispatchEvent(new window.Event('change'))

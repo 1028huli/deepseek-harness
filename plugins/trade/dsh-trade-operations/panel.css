@@ -48,6 +48,8 @@ h2 { font-size: 16px; font-weight: 710; }
 .metric-label { font-size: 13px; font-weight: 650; }
 .metric strong { font-size: clamp(22px, 2.5vw, 33px); line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--accent); }
 .metric p { color: var(--muted); font-size: 12px; }
+.without-knowledge .metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.without-knowledge .weekly { grid-column: 1 / -1; }
 .sections { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
 .card {
   grid-column: span 4; min-width: 0; border: 1px solid var(--line); border-radius: 12px;

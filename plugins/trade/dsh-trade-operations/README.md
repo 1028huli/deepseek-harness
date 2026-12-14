@@ -12,4 +12,4 @@ The dashboard reads operating figures within the workbench's configured data bin
 - Procurement shows the current supplier register, suppliers added in the selected month, and approval statuses for purchase order documents updated that month. Procurement delivery dates, receiving, and inspection have no data source.
 - Contract Review shows contracts updated during the selected month and their current approval status. Exported documents count as approved only when they have a recorded approval date.
 
-The report uses the existing Business Dashboard email and customer metrics. The Knowledge Base and Process Handbook show recent documents within the account's existing knowledge permissions. A plan does not create financial, purchase, or contract records in other systems.
+The report uses the existing Business Dashboard email and customer metrics. Only the standalone administration workspace with Knowledge Base enabled shows documents and process handbooks. A plan does not create financial, purchase, or contract records in other systems.

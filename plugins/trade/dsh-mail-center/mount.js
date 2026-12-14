@@ -97,7 +97,7 @@ async function initialize() {
   const features=createFeatures(featureEnvironment(root))
   await features.initializeMail()
   mountGeeksend(root)
-  return {node,openMail:features.openDashboardMail,openInquiry:features.openWebsiteInquiry,onLeave(){}}
+  return {node,openMail:features.openDashboardMail,onLeave(){}}
 
 }
 export async function mount(element) {
@@ -107,8 +107,7 @@ export async function mount(element) {
     element.replaceChildren(app.node)
     const target=dashboardMail
     dashboardMail=undefined
-    if(target?.inquiry) app.openInquiry(target.inquiry)
-    else if(target) app.openMail(target.id,target.reply)
+    if(target?.id) app.openMail(target.id,target.reply)
   }
   return () => {if(element.contains(app.node)) {app.onLeave();app.node.remove()}}
 }

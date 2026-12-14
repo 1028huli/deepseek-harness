@@ -59,10 +59,10 @@ async function request(path, signal, body) {
 /**
  * Mount the seven operations modules in either DSH or the company workbench.
  * @param {HTMLElement} host - Mount element.
- * @param {{enterprise?: boolean, open?: (panel: string) => unknown}} [options] - Account context and navigation.
+ * @param {{enterprise?: boolean, withKnowledge?: boolean, open?: (panel: string) => unknown}} [options] - Account context and navigation.
  * @returns {() => void} Cleanup for the mounted dashboard.
  */
-export function mountOperations(host, { enterprise = false, open } = {}) {
+export function mountOperations(host, { enterprise = false, withKnowledge = false, open } = {}) {
   const planUrl = enterprise ? '/trade-admin/api/operations/plan' : prefix + '/api/plan'
   const progressUrl = enterprise ? '/trade-admin/api/operations/progress' : prefix + '/api/progress'
   const digestUrl = enterprise ? '/trade-admin/api/business/dashboard' : '/local-acquisition/api/workbench/daily'
@@ -71,6 +71,7 @@ export function mountOperations(host, { enterprise = false, open } = {}) {
   css.rel = 'stylesheet'
   css.href = prefix + '/panel.css'
   const main = el('main')
+  if (!withKnowledge) main.className = 'without-knowledge'
   const top = el('header', null, 'hero')
   const title = el('div')
   title.append(el('h1', '经营看板'), el('p', '个人经营计划', 'subtitle'))
@@ -103,7 +104,7 @@ export function mountOperations(host, { enterprise = false, open } = {}) {
   let digest = null
   let digestState = 'loading'
   let knowledge = null
-  let knowledgeState = 'loading'
+  let knowledgeState
   const pending = new Set()
   const manualOpen = new Set()
 
@@ -153,7 +154,8 @@ export function mountOperations(host, { enterprise = false, open } = {}) {
     const signal = AbortSignal.any([lifetime.signal, controller.signal])
     refresh.setAttribute('aria-busy', 'true')
     refresh.disabled = true
-    digestState = knowledgeState = 'loading'
+    digestState = 'loading'
+    if (withKnowledge) knowledgeState = 'loading'
     render()
     const errors = (error) => [401, 403, 404].includes(error.status) ? 'unavailable' : 'error'
     await Promise.all([
@@ -162,7 +164,7 @@ export function mountOperations(host, { enterprise = false, open } = {}) {
         digest = enterprise ? data.daily : data
         digestState = 'ready'
       }, (error) => { if (!signal.aborted) { digest = null; digestState = errors(error) } }),
-      request('/trade-admin/api/knowledge', signal).then((data) => {
+      withKnowledge && request('/trade-admin/api/knowledge', signal).then((data) => {
         if (signal.aborted) return
         knowledge = data
         knowledgeState = 'ready'
@@ -484,15 +486,19 @@ export function mountOperations(host, { enterprise = false, open } = {}) {
     const goal = plan?.sections.goal.value
     const orderCounts = actual?.orders
     const trend = digest?.trend
-    const files = knowledge?.rows
     metrics.replaceChildren(
       tile('季度目标', goal ? number.format(completion(goal)) + '%' : '—', plan?.quarter ?? '季度进度'),
       tile('当月订单', orderCounts ? number.format(orderCounts.total) : '—', actual ? actual.month + ' · 按创建月统计' : '按创建月统计'),
       tile('近 7 天发信', Array.isArray(trend) ? number.format(trend.reduce((total, day) => total + day.count, 0)) : '—', '成功发送邮件'),
-      tile('可见知识资料', files ? files.length + (knowledge.more ? '+' : '') : '—', '当前账号权限范围'),
     )
-    grid.replaceChildren(renderGoal(), renderChecklist('closing'), renderChecklist('procurement'), renderChecklist('contracts'),
-      renderKnowledge('process'), renderWeekly(), renderKnowledge('knowledge'))
+    grid.replaceChildren(renderGoal(), renderChecklist('closing'), renderChecklist('procurement'), renderChecklist('contracts'))
+    if (withKnowledge) {
+      const files = knowledge?.rows
+      metrics.append(tile('可见知识资料', files ? files.length + (knowledge.more ? '+' : '') : '—', '当前账号权限范围'))
+      grid.append(renderKnowledge('process'), renderWeekly(), renderKnowledge('knowledge'))
+    } else {
+      grid.append(renderWeekly())
+    }
   }
 
   void loadPlan()

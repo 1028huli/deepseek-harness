@@ -72,7 +72,7 @@ The builder writes an internal test EXE in the [Windows target's unsigned output
 | Mail center | Connect your own mailbox in mail settings to use the inbox, drafts, and sending tasks. The message list starts empty. |
 | Customer acquisition | Search for leads or run an automated flow. For live searches, install and sign in to a supported Codex CLI and provide Chrome and network access. Keep the page open during automated flows. |
 | Customers | Select collected leads for the public pool, then claim customers for follow-up. Successful sends move them to the communication stage. Record negotiations, unsuitable customers, and regular customers with S/A/B/C ratings. |
-| Knowledge base | Upload and manage documents in the company workspace. The assistant searches documents visible to the signed-in account and cites the sources it uses. |
+| Operations dashboard | Review quarterly goals, monthly close, procurement, contract reviews and the weekly report. |
 
 ## Data and ports
 

@@ -134,7 +134,7 @@ function mountMailDialog(root, t, lifetime, onSent) {
 }
 
 export function mount(holder, t, navigate, {
-  readSummary = readOwnerSummary, askAssistant = askOwnerAssistant, companyMail = false, initialMail,
+  readSummary = readOwnerSummary, askAssistant = askOwnerAssistant, companyMail = false, initialMail, withKnowledge = false,
 } = {}) {
   const surface = element('div')
   const root = surface.attachShadow({mode:'open'})
@@ -221,7 +221,7 @@ export function mount(holder, t, navigate, {
   holder.replaceChildren(surface)
 
   const lifetime = new AbortController()
-  mountAssistant(root,{language:t('language'),ask:askAssistant,navigate:openTarget,lifetime:lifetime.signal,element,button})
+  mountAssistant(root,{withKnowledge,language:t('language'),ask:askAssistant,navigate:openTarget,lifetime:lifetime.signal,element,button})
   const numeric = new Intl.NumberFormat(t('language'))
   const percent = new Intl.NumberFormat(t('language'),{style:'percent',maximumFractionDigits:1})
   let data, stamp, inflight, countryLimit=pageSize, groupLimit=pageSize, replyLimit=pageSize

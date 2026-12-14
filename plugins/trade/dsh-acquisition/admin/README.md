@@ -20,7 +20,7 @@ The dashboard can read Customer Management and Mail Center data from the same de
 
 Open the Trade AI Assistant from the Tiancheng logo at the bottom right of the dashboard. The default is Conversation with CodeBuddy. The assistant automatically selects the appropriate email writing skill. Read and write mode can save an answer as a personal document after the user confirms its title. Data lookups and citations use the current account’s permissions. The configured local CodeBuddy Runner must be online for model responses.
 
-Open the Knowledge base from the DSH sidebar or Trade workspace navigation. It accepts PDF, DOCX, TXT, MD and CSV files up to 5 MB, and PDF files must contain extractable text. Documents can be private, department-wide or company-wide. Publishing a shared document requires the corresponding management permission. Search, original downloads, and assistant citations use the same visibility rules. Authorized members can restore archived documents.
+Open the Knowledge base in the standalone administration workspace. The DSH sidebar does not include it. It accepts PDF, DOCX, TXT, MD and CSV files up to 5 MB, and PDF files must contain extractable text. Documents can be private, department-wide or company-wide. Publishing a shared document requires the corresponding management permission. Search, original downloads, and assistant citations use the same visibility rules. Authorized members can restore archived documents.
 
 ## Accounts and models
 

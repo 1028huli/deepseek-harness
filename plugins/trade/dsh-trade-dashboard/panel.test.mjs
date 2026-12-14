@@ -44,6 +44,7 @@ test('both company dashboard mail actions open the same dialog and send only on 
   t.after(dispose)
   await setImmediate()
   const root = holder.firstChild.shadowRoot
+  assert.doesNotMatch(root.querySelector('.assistant-welcome').textContent, /知识库/)
   const dialog = root.querySelector('dialog')
   const composer = dialog.querySelector('form')
   root.querySelector('.mail-action').click()
