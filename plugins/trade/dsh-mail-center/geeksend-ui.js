@@ -9,6 +9,9 @@ async function request(path,body) {
   return result
 }
 
+/** Mount manual mailbox binding and delivery lookup for standalone installations.
+ * @param root Mail center shadow root.
+ */
 export function mountGeeksend(root) {
   function node(tag,text,className){
     const element=document.createElement(tag)
@@ -17,9 +20,10 @@ export function mountGeeksend(root) {
     return element
   }
   const dialog=node('dialog',null,'geeksend-dialog')
-  dialog.setAttribute('aria-label','发件账号')
+  const accountLabel='Geeksend 发件账号'
+  dialog.setAttribute('aria-label',accountLabel)
   const header=node('header')
-  const title=node('h2','发件账号')
+  const title=node('h2',accountLabel)
   const close=node('button','关闭','btn')
   close.type='button'
   close.onclick=()=>dialog.close()
@@ -44,26 +48,15 @@ export function mountGeeksend(root) {
   function options(){
     const mailbox=root.getElementById('mcComposeMailbox'),channel=root.getElementById('mcGeeksendChannel')
     if(!mailbox || !channel)return
-    const binding=!data?.enterprise && data?.configured && data.accounts.find(item=>item.mailboxId===mailbox.value && item.status==='ready')
+    const binding=data?.configured && data.accounts.find(item=>item.mailboxId===mailbox.value && item.status==='ready')
     channel.disabled=!binding
     channel.closest('label').hidden=!binding
     if(!binding)channel.value='smtp'
   }
-  function accountLabel(){
-    return data?.enterprise ? '即刻达与发信记录' : data ? 'Geeksend 发件账号' : '发件账号'
-  }
   function readAccounts(){
     if(!agentLoading)agentLoading=request('/accounts').then(result=>{
       data=result
-      title.textContent=accountLabel()
-      dialog.setAttribute('aria-label',title.textContent)
-      const button=root.querySelector('[data-geeksend-account]')
-      if(button)button.textContent=title.textContent
       controls.hidden=instruction.hidden=false
-      if(data.enterprise){
-        controls.hidden=true
-        instruction.textContent='每个邮箱对应一个即刻达自有邮箱。编辑后保存即可重新同步并验证，邮件仍由本机发送。'
-      }
       options()
       return result
     })
@@ -72,11 +65,10 @@ export function mountGeeksend(root) {
   }
   async function drawAccounts(){
     const state=await readAccounts()
-    const available=state.enterprise?[]:state.mailboxes.filter(mailbox=>!state.accounts.some(item=>item.mailboxId===mailbox.id && item.status==='ready'))
+    const available=state.mailboxes.filter(mailbox=>!state.accounts.some(item=>item.mailboxId===mailbox.id && item.status==='ready'))
     chooser.replaceChildren(...available.map(mailbox=>new Option(mailbox.email,mailbox.id)))
     if(!available.length)chooser.append(new Option('没有待绑定的邮箱',''))
     chooser.disabled=bind.disabled=!state.configured || !available.length
-    if(state.enterprise && !state.accounts.length)note.textContent='请先在邮件中心添加邮箱'
     if(!state.configured)note.textContent='请先配置 Geeksend API 凭据'
     accounts.replaceChildren(...state.accounts.map(account=>node('li',account.email+' · '+(bindingStatus[account.status] || account.status))))
   }
@@ -134,7 +126,7 @@ export function mountGeeksend(root) {
   function rendered(){
     const toolbar=root.querySelector('.mc-head-actions')
     if(toolbar && !toolbar.querySelector('[data-geeksend-account]')){
-      const button=node('button',accountLabel(),'btn')
+      const button=node('button',accountLabel,'btn')
       button.type='button'
       button.dataset.geeksendAccount=''
       button.onclick=()=>{

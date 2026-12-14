@@ -3,5 +3,5 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write plugins/trade/dsh-mail-center/README.md
 /mail-center:
-  en: c73a6af7cbce9240
-  zh: f53eb4e0993da869
+  en: 726fab3a2ad9de01
+  zh: aca3bfc2c32c65d0

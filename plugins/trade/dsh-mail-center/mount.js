@@ -1,5 +1,4 @@
 import { createFeatures } from './features.js'
-import { mountGeeksend } from './geeksend-ui.js'
 
 const prefix = '/local-mail-center'
 let instance
@@ -7,10 +6,10 @@ let dashboardMail
 export function setDashboardMailTarget(target) {
   dashboardMail=target
 }
-async function asset(name) {
-  const reply = await fetch(prefix + '/' + name)
+async function loadViews() {
+  const reply = await fetch(prefix + '/views.html')
   if (!reply.ok) throw Error('读取插件资源失败（' + reply.status + '）')
-  return reply.text()
+  return {html:await reply.text(),standalone:reply.headers.get('X-Mail-Center-Mode')==='standalone'}
 }
 function scopedStorage(storage) {
   const prefix = 'dsh.mail.'
@@ -89,14 +88,16 @@ function featureEnvironment(root) {
   return {document:scopedDocument,window:scope,fetch:scopedFetch,EventSource:ScopedEvents,localStorage:local,sessionStorage:session}
 }
 async function initialize() {
-  const views=await asset('views.html')
+  const {html,standalone}=await loadViews()
   const node=document.createElement('section')
   node.style.cssText='width:100%;height:100%;min-height:0;overflow:auto;position:relative;contain:layout paint;flex:1'
   const root=node.attachShadow({mode:'open'})
-  root.innerHTML='<link rel="stylesheet" href="'+prefix+'/views.css"><link rel="stylesheet" href="'+prefix+'/geeksend.css">'+views
+  const providerStyle=standalone?'<link rel="stylesheet" href="'+prefix+'/geeksend.css">':''
+  root.innerHTML='<link rel="stylesheet" href="'+prefix+'/views.css">'+providerStyle+html
+  const provider=standalone ? await import('./geeksend-ui.js') : null
   const features=createFeatures(featureEnvironment(root))
   await features.initializeMail()
-  mountGeeksend(root)
+  provider?.mountGeeksend(root)
   return {node,openMail:features.openDashboardMail,onLeave(){}}
 
 }

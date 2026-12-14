@@ -8,7 +8,7 @@ In Company Web, Personalize matches one recipient against visible company record
 
 Company Web reads delivery reports, response trends, campaign progress, mailbox risk, correspondence and Sent folder counts through the company API. Reports use the signed-in account. Team reports require tenant-wide communication access. Shared dashboard history requires an explicit binding and tenant-wide customer and communication access. Delivery totals count confirmed sends. The Sent folder counts synchronized mailbox copies, which can differ.
 
-When you save a mailbox in Company Web, Mail center creates or updates your [Geeksend mailbox](https://www.geeksend.com/api/#mailbox_create) and checks SMTP and IMAP. One employee can have multiple addresses, each mapped to a distinct provider ID. The Geeksend dialog shows verification status and recent synchronized deliveries. SMTP delivery runs on this device.
+When you save a mailbox in Company Web, Mail center creates or updates your [Geeksend mailbox](https://www.geeksend.com/api/#mailbox_create) and checks SMTP and IMAP. One employee can have multiple addresses, each mapped to a distinct provider ID. Check verification status on the mailbox card and synchronized deliveries in Delivery records. SMTP delivery runs on this device.
 
 Mail center explains credential use before saving. A dedicated company HTTPS endpoint forwards only the app password entered during that save to Geeksend. The company service excludes it from databases and logs. Routine sync covers binding settings, headers, delivery status, open and click counts and task progress. Bodies, attachments, drafts and AI conversations stay local. Enter the app password again on a new device.
 

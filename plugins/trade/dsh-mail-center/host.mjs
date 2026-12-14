@@ -76,6 +76,7 @@ export function apply(ctx) {
         if(!asset && /^\/assets\/[A-Za-z0-9_./-]+$/.test(target)) asset=new URL('./runtime/frontend/public'+target,import.meta.url)
         if(req.method==='GET' && asset) {
           if(!statSync(asset,{throwIfNoEntry:false})?.isFile()) throw error(404,'资源不存在')
+          if(target==='/views.html') res.setHeader('X-Mail-Center-Mode',desktop?'company':'standalone')
           res.writeHead(200,{'Content-Type':(mime[extname(asset.pathname)] || 'application/octet-stream')})
           createReadStream(asset).on('error',()=>res.destroy()).pipe(res);return
         }
